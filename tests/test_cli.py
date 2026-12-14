@@ -5,6 +5,7 @@ import urllib.request
 
 import pytest
 
+import vmctl.cli
 from vmctl.cli import build_parser, main
 from vmctl.config import Config, VMSpec
 from vmctl.server import Server
@@ -118,3 +119,177 @@ def test_cli_screenshot_over_http(live_server, tmp_path):
     rc = main(["--url", url, "--token", "t", "screenshot", "work", str(out)])
     assert rc == 0
     assert out.read_bytes() == b"\x89PNG-cli"
+
+
+# -- VM resolution: positional > VMCTL_VM > the only allowed VM ----------------
+
+
+
+def _cfg(vms=("work", "play"), default=None):
+    specs = {n: VMSpec(n) for n in vms}
+    return Config(vms=specs, default_vm=default)
+
+
+def test_resolve_prefers_explicit_name():
+    assert _cfg().resolve_vm("play") == "play"
+
+
+def test_resolve_rejects_unknown_name_with_candidates():
+    with pytest.raises(KeyError, match="allowed: \\['play', 'work'\\]"):
+        _cfg().resolve_vm("nope")
+
+
+def test_resolve_uses_default_vm():
+    assert _cfg(default="play").resolve_vm(None) == "play"
+
+
+def test_resolve_single_vm_is_implicit_default():
+    assert _cfg(vms=("only",)).resolve_vm(None) == "only"
+
+
+def test_resolve_ambiguous_without_default_is_actionable():
+    with pytest.raises(KeyError, match="VMCTL_VM"):
+        _cfg().resolve_vm(None)
+
+
+def test_resolve_stale_default_falls_back_to_single_vm():
+    # A default_vm naming a VM that was removed must not be honoured; with one
+    # VM left, that VM is the unambiguous answer.
+    assert _cfg(vms=("only",), default="ghost").resolve_vm(None) == "only"
+    # ...and with several, it's an error rather than a guess.
+    with pytest.raises(KeyError):
+        _cfg(vms=("a", "b"), default="ghost").resolve_vm(None)
+
+
+def test_default_vm_from_env(monkeypatch):
+    from vmctl.config import load
+    monkeypatch.setenv("VMCTL_VMS", "a:100x100,b:100x100")
+    monkeypatch.setenv("VMCTL_VM", "b")
+    assert load(env={**__import__("os").environ}).default_vm == "b"
+
+
+# -- CLI wiring -----------------------------------------------------------------
+
+
+def _direct(monkeypatch, seen):
+    def fake_session(c, vm):
+        seen["vm"] = vm
+        return _FakeSession(vm)
+    monkeypatch.setattr(vmctl.cli, "_direct_session", fake_session)
+
+
+def test_vm_positional_is_optional_everywhere():
+    for argv in (["click", "1", "2"], ["double-click", "1", "2"], ["move", "1", "2"],
+                 ["drag", "1", "2", "3", "4"], ["type", "hi"], ["key", "Return"],
+                 ["scroll", "down", "3"], ["screenshot"]):
+        assert build_parser().parse_args(argv).vm is None, argv
+
+
+def test_action_omits_vm_when_single(monkeypatch):
+    monkeypatch.setenv("VMCTL_VMS", "only:100x100")
+    seen = {}
+    _direct(monkeypatch, seen)
+    assert main(["click", "5", "6"]) == 0 and seen["vm"] == "only"
+
+
+def test_action_omits_vm_via_env_default(monkeypatch):
+    monkeypatch.setenv("VMCTL_VMS", "a:100x100,b:100x100")
+    monkeypatch.setenv("VMCTL_VM", "b")
+    seen = {}
+    _direct(monkeypatch, seen)
+    assert main(["type", "hi"]) == 0 and seen["vm"] == "b"
+
+
+def test_positional_overrides_env_default(monkeypatch):
+    monkeypatch.setenv("VMCTL_VMS", "a:100x100,b:100x100")
+    monkeypatch.setenv("VMCTL_VM", "b")
+    seen = {}
+    _direct(monkeypatch, seen)
+    assert main(["click", "a", "5", "6"]) == 0 and seen["vm"] == "a"
+
+
+def test_screenshot_one_arg_that_is_a_vm_name(monkeypatch, capsys):
+    # `screenshot work` == screenshot VM work to stdout, not a file named work
+    monkeypatch.setenv("VMCTL_VMS", "work:100x100,play:100x100")
+    seen = {}
+    _direct(monkeypatch, seen)
+    assert main(["screenshot", "work"]) == 0 and seen["vm"] == "work"
+    assert capsys.readouterr().out.startswith("PNGDATA")
+
+
+def test_screenshot_one_arg_that_is_a_path_uses_default(monkeypatch, tmp_path):
+    monkeypatch.setenv("VMCTL_VMS", "work:100x100,play:100x100")
+    monkeypatch.setenv("VMCTL_VM", "play")
+    seen = {}
+    _direct(monkeypatch, seen)
+    out = tmp_path / "shot.png"
+    assert main(["screenshot", str(out)]) == 0
+    assert seen["vm"] == "play" and out.read_bytes().startswith(b"PNGDATA")
+
+
+def test_screenshot_no_args_uses_default_to_stdout(monkeypatch, capsys):
+    monkeypatch.setenv("VMCTL_VMS", "only:100x100")
+    seen = {}
+    _direct(monkeypatch, seen)
+    assert main(["screenshot"]) == 0 and seen["vm"] == "only"
+
+
+def test_ambiguous_without_vm_is_clean_error(monkeypatch, capsys):
+    monkeypatch.setenv("VMCTL_VMS", "a:100x100,b:100x100")
+    monkeypatch.delenv("VMCTL_VM", raising=False)
+    assert main(["click", "1", "2"]) == 1
+    assert "VMCTL_VM" in capsys.readouterr().err
+
+
+def test_unknown_vm_lists_candidates(monkeypatch, capsys):
+    monkeypatch.setenv("VMCTL_VMS", "a:100x100,b:100x100")
+    assert main(["click", "zzz", "1", "2"]) == 1
+    assert "['a', 'b']" in capsys.readouterr().err
+
+
+def test_http_mode_passes_vm_through_without_local_allowlist(monkeypatch, live_server):
+    url, _ = live_server
+    monkeypatch.delenv("VMCTL_VMS", raising=False)
+    monkeypatch.delenv("VMCTL_VM", raising=False)
+    out = tmp_path_file(monkeypatch)
+    assert main(["--url", url, "--token", "t", "screenshot", "work", str(out)]) == 0
+
+
+def tmp_path_file(monkeypatch):
+    import tempfile, pathlib
+    d = pathlib.Path(tempfile.mkdtemp())
+    return d / "shot.png"
+
+
+class _FakeSession:
+    def __init__(self, vm):
+        self.vm = vm
+
+    def screenshot(self):
+        # Pure ASCII so pytest's text stdout capture can decode it when a
+        # test sends the screenshot to stdout. File tests only check the
+        # prefix, so they use the same bytes.
+        async def go():
+            return b"PNGDATA-fake-screenshot"
+        return go()
+
+    async def click(self, x, y, button="left"):
+        return {"ok": self.vm, "x": x, "y": y}
+
+    async def double_click(self, x, y):
+        return {"ok": self.vm}
+
+    async def mouse_move(self, x, y):
+        return {"ok": self.vm}
+
+    async def left_click_drag(self, x1, y1, x2, y2):
+        return {"ok": self.vm}
+
+    async def type_text(self, text):
+        return {"ok": self.vm}
+
+    async def key(self, key):
+        return {"ok": self.vm}
+
+    async def scroll(self, amount, direction):
+        return {"ok": self.vm}

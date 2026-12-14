@@ -41,6 +41,7 @@ class Config:
     host: str = "127.0.0.1"
     port: int = 8400
     vms: dict[str, VMSpec] = field(default_factory=dict)
+    default_vm: str | None = None         # VM the CLI acts on when none is given
     settle_s: float = 0.0                 # extra pause after every action
     max_text_chars: int = 20_000          # refuse absurd type payloads
 
@@ -49,6 +50,28 @@ class Config:
             return self.vms[name]
         except KeyError:
             raise KeyError(f"VM {name!r} is not in the allowlist") from None
+
+    def resolve_vm(self, name: str | None) -> str:
+        """The VM to act on: ``name``, else the configured default.
+
+        Raises KeyError with a message that says how to fix it, so the CLI
+        can surface it without a traceback.
+        """
+        if name:
+            if name not in self.vms:
+                raise KeyError(
+                    f"VM {name!r} is not in the allowlist "
+                    f"(allowed: {sorted(self.vms) or 'none'})"
+                )
+            return name
+        if self.default_vm and self.default_vm in self.vms:
+            return self.default_vm
+        if len(self.vms) == 1:
+            return next(iter(self.vms))
+        raise KeyError(
+            "no VM given and no default: pass a VM name, set VMCTL_VM, "
+            f"or allowlist exactly one VM (allowed: {sorted(self.vms) or 'none'})"
+        )
 
     @property
     def auth_enabled(self) -> bool:
@@ -59,7 +82,8 @@ def load(path: str | os.PathLike | None = None, env: dict | None = None) -> Conf
     """Load config from ``path`` (or the first default that exists), then env.
 
     Env overrides: VMCTL_LIBVIRT_URI, VMCTL_TOKEN, VMCTL_PROFILE,
-    VMCTL_HOST, VMCTL_PORT, VMCTL_VMS (``name:WxH,name2:WxH``).
+    VMCTL_HOST, VMCTL_PORT, VMCTL_VMS (``name:WxH,name2:WxH``),
+    VMCTL_VM (the CLI's default VM).
     """
     env = os.environ if env is None else env
     data: dict = {}
@@ -105,6 +129,8 @@ def load(path: str | os.PathLike | None = None, env: dict | None = None) -> Conf
             spec = VMSpec(name=name.strip(), width=int(w), height=int(h))
             vms[spec.name] = spec
 
+    default_vm = env.get("VMCTL_VM", server.get("default_vm")) or None
+
     return Config(
         libvirt_uri=uri,
         token=token,
@@ -113,6 +139,7 @@ def load(path: str | os.PathLike | None = None, env: dict | None = None) -> Conf
         host=host,
         port=port,
         vms=vms,
+        default_vm=default_vm,
         settle_s=settle,
         max_text_chars=max_chars,
     )

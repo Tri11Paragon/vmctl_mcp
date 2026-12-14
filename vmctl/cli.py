@@ -2,12 +2,16 @@
 
     vmctl serve                       run the HTTP server
     vmctl list                        list allowed VMs (and whether they run)
-    vmctl screenshot VM out.png       grab a screenshot
-    vmctl click VM X Y                click
-    vmctl type VM "text"              type text
-    vmctl key VM ctrl+c               press a key combo
-    vmctl scroll VM down 5            scroll
+    vmctl screenshot [VM] [out.png]   grab a screenshot (default: stdout)
+    vmctl click [VM] X Y              click
+    vmctl type [VM] "text"            type text
+    vmctl key [VM] ctrl+c             press a key combo
+    vmctl scroll [VM] down 5          scroll
     vmctl doctor                      print host-side checks to run manually
+
+VM is optional. Resolution: the positional, else VMCTL_VM, else the only
+VM in the allowlist. So a single-VM setup (a systemd service, or just one
+export in the shell) never has to name it, while a multi-VM host still can.
 
 The CLI talks to the server over HTTP when VMCTL_URL is set, otherwise it
 drives libvirt directly (useful for a quick test on the host).
@@ -59,6 +63,23 @@ def _run(coro):
     return asyncio.run(coro)
 
 
+def _looks_like_vm(word: str, known: set[str] | None) -> bool:
+    """Is this single positional a VM name rather than an output path?"""
+    if known is not None:
+        return word in known                 # direct mode: config is the truth
+    return "/" not in word and not word.endswith(".png")   # HTTP mode: heuristic
+
+
+def _resolve_vm(name: str | None, cfg: Config, url: str | None) -> str:
+    """Pick the VM. In direct mode the local allowlist is the authority; over
+    HTTP the server is, so any explicit name is passed through untouched."""
+    if url:
+        if name:
+            return name
+        return cfg.resolve_vm(None)
+    return cfg.resolve_vm(name)
+
+
 # -- commands ----------------------------------------------------------------
 
 def cmd_serve(args, cfg: Config) -> int:
@@ -95,6 +116,14 @@ def cmd_list(args, cfg: Config) -> int:
 
 
 def cmd_screenshot(args, cfg: Config) -> int:
+    # `screenshot foo` is "screenshot VM foo to stdout" if foo is a known VM,
+    # else "screenshot the default VM to file foo". A path can never be a VM
+    # name in the config, so this is unambiguous in practice. Over HTTP the
+    # server decides what exists, so any single word is taken as the VM.
+    known = set(cfg.vms) if not args.url else None
+    if args.vm is not None and args.out == "-" and not _looks_like_vm(args.vm, known):
+        args.out, args.vm = args.vm, None
+    args.vm = _resolve_vm(args.vm, cfg, args.url)
     if args.url:
         png = _request(args.url, args.token, "GET", f"/vm/{args.vm}/screenshot", raw=True)
     else:
@@ -162,7 +191,9 @@ def cmd_doctor(args, cfg: Config) -> int:
         print(f"  # {name} ({spec.width}x{spec.height})")
         print(f"  virsh -c {cfg.libvirt_uri} domstate {name}")
         print(f"  virsh -c {cfg.libvirt_uri} qemu-monitor-command {name} --hmp 'info mice'")
-        print(f"  virsh -c {cfg.libvirt_uri} qemu-monitor-command {name} --hmp 'info display'")
+        print("  # display config (video model + 3D accel): screendump needs a 2D")
+        print("  # surface, so accel3d='yes' breaks screenshots (QEMU: 'no surface')")
+        print(f"  virsh -c {cfg.libvirt_uri} dumpxml {name} | grep -A2 '<video>'")
         print(f"  virsh -c {cfg.libvirt_uri} screenshot {name} /tmp/{name}.ppm")
         print(f"  vmctl screenshot {name} /tmp/{name}.png")
         print()
@@ -190,39 +221,39 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(func=cmd_list)
 
     s = sub.add_parser("screenshot", help="grab a screenshot")
-    s.add_argument("vm")
+    s.add_argument("vm", nargs="?", help="VM (default: VMCTL_VM or the only allowed VM)")
     s.add_argument("out", nargs="?", default="-")
     s.set_defaults(func=cmd_screenshot)
 
     s = sub.add_parser("click", help="click at X,Y")
-    s.add_argument("vm"); s.add_argument("x", type=int); s.add_argument("y", type=int)
+    s.add_argument("vm", nargs="?", default=None); s.add_argument("x", type=int); s.add_argument("y", type=int)
     s.add_argument("--button", default="left", choices=["left", "right", "middle"])
     s.set_defaults(func=lambda a, c: cmd_action(a, c, "click"))
 
     s = sub.add_parser("double-click", help="double click at X,Y")
-    s.add_argument("vm"); s.add_argument("x", type=int); s.add_argument("y", type=int)
+    s.add_argument("vm", nargs="?", default=None); s.add_argument("x", type=int); s.add_argument("y", type=int)
     s.set_defaults(func=lambda a, c: cmd_action(a, c, "double_click"))
 
     s = sub.add_parser("move", help="move the pointer to X,Y")
-    s.add_argument("vm"); s.add_argument("x", type=int); s.add_argument("y", type=int)
+    s.add_argument("vm", nargs="?", default=None); s.add_argument("x", type=int); s.add_argument("y", type=int)
     s.set_defaults(func=lambda a, c: cmd_action(a, c, "move"))
 
     s = sub.add_parser("drag", help="drag from X1,Y1 to X2,Y2")
-    s.add_argument("vm")
+    s.add_argument("vm", nargs="?", default=None)
     for a in ("x1", "y1", "x2", "y2"):
         s.add_argument(a, type=int)
     s.set_defaults(func=lambda a, c: cmd_action(a, c, "drag"))
 
     s = sub.add_parser("type", help="type text")
-    s.add_argument("vm"); s.add_argument("text")
+    s.add_argument("vm", nargs="?", default=None); s.add_argument("text")
     s.set_defaults(func=lambda a, c: cmd_action(a, c, "type"))
 
     s = sub.add_parser("key", help="press a key combo, e.g. ctrl+c or Return")
-    s.add_argument("vm"); s.add_argument("key")
+    s.add_argument("vm", nargs="?", default=None); s.add_argument("key")
     s.set_defaults(func=lambda a, c: cmd_action(a, c, "key"))
 
     s = sub.add_parser("scroll", help="scroll DIRECTION AMOUNT")
-    s.add_argument("vm"); s.add_argument("direction", choices=["up", "down", "left", "right"])
+    s.add_argument("vm", nargs="?", default=None); s.add_argument("direction", choices=["up", "down", "left", "right"])
     s.add_argument("amount", type=int)
     s.set_defaults(func=lambda a, c: cmd_action(a, c, "scroll"))
 
@@ -235,6 +266,15 @@ def main(argv: Optional[list[str]] = None) -> int:
     args = build_parser().parse_args(argv)
     cfg = load(args.config)
     try:
+        # Commands that take a VM get it resolved here so each cmd_* can
+        # assume args.vm is a real, allowlisted name. screenshot does its
+        # own resolution first because its single positional is ambiguous.
+        # Commands that take a VM get it resolved here so each cmd_* can assume
+        # args.vm is a real name. An explicit positional is validated too, so an
+        # unknown name gets the helpful error instead of a terse KeyError.
+        # screenshot resolves itself first (its single positional is ambiguous).
+        if hasattr(args, "vm") and args.cmd != "screenshot":
+            args.vm = _resolve_vm(args.vm, cfg, args.url)
         return args.func(args, cfg)
     except urllib.error.HTTPError as exc:
         print(f"error: HTTP {exc.code}: {exc.read().decode(errors='replace')}", file=sys.stderr)

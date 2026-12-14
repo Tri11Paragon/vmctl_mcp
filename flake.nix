@@ -7,7 +7,7 @@
   };
 
   outputs = { self, nixpkgs, flake-utils }:
-    (flake-utils.lib.eachDefaultSystem (system:
+    (flake-utils.lib.eachSystem [ "x86_64-linux" ] (system:
       let
         pkgs = nixpkgs.legacyPackages.${system};
         python = pkgs.python314;
@@ -53,6 +53,7 @@
         apps.default = {
           type = "app";
           program = "${vmctl}/bin/vmctl";
+          meta.description = "Humanized computer-use control of KVM/libvirt VMs";
         };
 
         checks.vmctl = vmctl;
