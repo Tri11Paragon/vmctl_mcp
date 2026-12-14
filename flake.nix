@@ -10,7 +10,7 @@
     (flake-utils.lib.eachDefaultSystem (system:
       let
         pkgs = nixpkgs.legacyPackages.${system};
-        python = pkgs.python312;
+        python = pkgs.python314;
 
         vmctl = python.pkgs.buildPythonPackage {
           pname = "vmctl";
@@ -31,8 +31,11 @@
           ];
 
           # The tests must not need a hypervisor: they run against fakes.
+          # enabledTestPaths is the current nixpkgs API; pytestFlagsArray is
+          # refused as a "broken" problem by buildPythonPackage on nixpkgs
+          # unstable (mk-python-derivation.nix, meta.problems).
           nativeCheckInputs = [ python.pkgs.pytestCheckHook python.pkgs.httpx ];
-          pytestFlagsArray = [ "tests" ];
+          enabledTestPaths = [ "tests" ];
 
           pythonImportsCheck = [ "vmctl" ];
 
