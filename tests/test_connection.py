@@ -92,6 +92,11 @@ class FakeDomain:
     def isActive(self) -> bool:
         return True
 
+    xml = "<domain><devices><graphics type='spice'/></devices></domain>"
+
+    def XMLDesc(self, flags):
+        return self.xml
+
     def screenshot(self, stream, screen_id, flags):
         assert stream is self._stream
         if self._fail:
@@ -138,14 +143,76 @@ def test_screenshot_drains_stream_and_finishes(monkeypatch):
     assert stream.received == len(payload)
 
 
-def test_screenshot_aborts_when_screendump_fails(monkeypatch):
-    # The exact host failure: 'screendump: no surface'. The stream must be
-    # released (abort) and surfaced as VMError, not masked by a second error.
+def test_screenshot_no_surface_without_vnc_is_actionable(monkeypatch):
+    # The exact host failure: 'screendump: no surface' (accel3d on). The
+    # stream must be released (abort) and, with no VNC server to fall back
+    # to, the error must say how to fix it -- not masked by a second error.
     stream = FakeStream(b"")
     t = _transport(monkeypatch, FakeDomain(stream, fail=True))
-    with pytest.raises(VMError, match="no surface"):
+    with pytest.raises(VMError, match="egl-headless"):
         t.screenshot()
     assert stream.aborted and not stream.finished
+
+
+def test_screenshot_no_surface_falls_back_to_vnc(monkeypatch, tmp_path):
+    # accel3d on + egl-headless + VNC on a unix socket: screendump fails with
+    # 'no surface', the socket is discovered from the LIVE domain XML, and
+    # the frame comes back through the VNC client (exercised for real here
+    # against the RFC-shaped fake server from test_vnc).
+    import asyncio
+    import sys
+    import threading
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).parent))
+    import test_vnc as T
+
+    sock = str(tmp_path / "vnc.sock")
+
+    # The transport runs the VNC client in its own asyncio.run() loop, so the
+    # fake server must live in a separate thread with its own loop.
+    ready = threading.Event()
+    holder = {}
+
+    def serve():
+        async def go():
+            holder["srv"] = await T.run_server(sock)
+            ready.set()
+            async with holder["srv"].srv:
+                await holder["srv"].srv.serve_forever()
+
+        asyncio.run(go())
+
+    th = threading.Thread(target=serve, daemon=True)
+    th.start()
+    assert ready.wait(5.0), "fake VNC server did not start"
+    try:
+        dom = FakeDomain(FakeStream(b""), fail=True)
+        dom.xml = f"""<domain><devices>
+            <graphics type='spice'><gl enable='yes'/></graphics>
+            <graphics type='egl-headless'/>
+            <graphics type='vnc' socket='{sock}'/>
+            </devices></domain>"""
+        t = _transport(monkeypatch, dom)
+        png = t.screenshot()
+    finally:
+        holder["srv"].srv.close()
+    assert png.startswith(b"\x89PNG")
+
+
+def test_vnc_socket_discovery_both_spellings():
+    from vmctl.libvirt_backend.connection import vnc_socket_from_xml
+    assert vnc_socket_from_xml(
+        "<graphics type='vnc' socket='/run/a.sock'/>") == "/run/a.sock"
+    assert vnc_socket_from_xml(
+        "<graphics type='vnc'><listen type='socket' socket='/run/b.sock'/>"
+        "</graphics>") == "/run/b.sock"
+    assert vnc_socket_from_xml(
+        "<graphics type='vnc'><listen socket='/run/c.sock' type='socket'/>"
+        "</graphics>") == "/run/c.sock"
+    # not VNC, or VNC on TCP: no socket to return
+    assert vnc_socket_from_xml("<graphics type='spice' socket='/run/x'/>") is None
+    assert vnc_socket_from_xml("<graphics type='vnc' port='5900'/>") is None
+    assert vnc_socket_from_xml("") is None
 
 
 def test_screenshot_midstream_failure_is_vmerror(monkeypatch):

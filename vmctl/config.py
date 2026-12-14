@@ -24,6 +24,10 @@ class VMSpec:
     name: str
     width: int = 1280
     height: int = 800
+    # Unix socket of the VM's VNC server. Only used for screenshots when the
+    # VM has 3D acceleration (QEMU's screendump has no surface under GL).
+    # None = discover it from the live domain XML at capture time.
+    vnc_socket: str | None = None
 
     def __post_init__(self) -> None:
         if self.width <= 1 or self.height <= 1:
@@ -103,6 +107,7 @@ def load(path: str | os.PathLike | None = None, env: dict | None = None) -> Conf
             name=entry["name"],
             width=int(entry.get("width", 1280)),
             height=int(entry.get("height", 800)),
+            vnc_socket=entry.get("vnc_socket"),
         )
         vms[spec.name] = spec
 

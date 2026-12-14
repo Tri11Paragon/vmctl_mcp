@@ -22,8 +22,9 @@ Open WebUI  ──HTTP──▶  vmctl serve (on the libvirt host)
 - **Planner and emitter are separate.** The planner never touches I/O: an
   action in, a `Script` of timestamped events out, deterministic for a given
   seed. That is what makes the humanizer unit-testable with no VM, and it
-  keeps the 184-test suite running in `nix flake check`.
-- **Host-side I/O only.** Screenshots come from libvirt's screenshot stream;
+  keeps the 193-test suite running in `nix flake check`.
+- **Host-side I/O only.** Screenshots come from libvirt's screenshot stream,
+  or from the VM's VNC server when the VM has 3D acceleration (see below);
   input goes in as QMP `input-send-event` via `qemuMonitorCommand`. No guest
   agent, no shared folder, no in-guest tooling, no extra server between OWUI
   and the hypervisor.
@@ -211,12 +212,12 @@ these for each configured VM.
 
 | Check | Status |
 |---|---|
-| `nix flake check` | ✅ passes (package builds, 184 tests run in the check phase) |
+| `nix flake check` | ✅ passes (package builds, 193 tests run in the check phase) |
 | Pointer routing (`info mice`) | ✅ the absolute tablet is the active device (`<input type='tablet' bus='virtio'>` in the test VM; USB works the same) |
 | Tablet coordinate range | ✅ 0–32767 on both tablets (`INPUT_EVENT_ABS_MAX` / HID `Logical Maximum 0x7fff`), which is what `px_to_tablet` assumes |
 | Vertical scroll | encodes as QMP `btn` `wheel-up`/`wheel-down` (the only form QEMU accepts) — needs a live run |
 | Horizontal scroll | ❌ **not possible** on a QEMU tablet. Both `usb-tablet` and `virtio-tablet` expose a single wheel; `wheel-left/right` are unmapped in `hw/input/virtio-input-hid.c`. `left`/`right` are rejected with a 422 / a clear error instead of being sent and dropped. Use a drag or the scrollbar. |
-| libvirt screenshot | ⚠️ **blocked by `accel3d='yes'`.** QMP `screendump` only works when the console scanout is a 2D surface; with GL it is a texture/dmabuf and QEMU answers `no surface`. Nothing in QEMU reads a GL scanout back for screendump — only SPICE/GTK/D-Bus display backends consume it. Set `<acceleration accel3d='no'/>` (2D virtio-gpu is fine for a desktop agent) and `virsh screenshot` works. Keeping 3D requires a SPICE-client capture backend (phase 2). |
+| Screenshots under 3D acceleration | ✅ **solved without giving up `accel3d`.** `screendump` (and so `virsh screenshot`) *cannot* work under GL — the scanout is a texture, never a 2D surface; this is by design in QEMU. Instead, QEMU's `egl-headless` display reads the GL frame back *inside QEMU* (`egl_scanout_flush` → `egl_fb_read`) and publishes it as a 2D surface; a VNC server paired with it serves real GL-rendered pixels over a unix socket. vmctl tries `screendump` first and falls back to its own ~130-line RFB client (`libvirt_backend/vnc.py`, asyncio + Pillow, no new dependencies) — it discovers the socket from the live domain XML. Add to the VM (one shutdown/boot cycle): `<graphics type='egl-headless'/>` + `<graphics type='vnc' socket='on'/>`. SPICE-GL keeps working alongside for your viewer (QEMU broadcasts the scanout to every listener). Set `vnc_socket` in TOML to override discovery. |
 | Guest keymap | key events are QEMU qcodes; the guest must be on a US layout for shifted characters to land as typed — needs a live run |
 | Vision loop end to end | needs Open WebUI + a vision model |
 

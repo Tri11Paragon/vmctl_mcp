@@ -54,11 +54,15 @@ class LibvirtTransport:
     follows it always agree on the coordinate system.
     """
 
-    def __init__(self, uri: str, name: str, width: int, height: int) -> None:
+    def __init__(self, uri: str, name: str, width: int, height: int,
+                 vnc_socket: str | None = None) -> None:
         self.uri = uri
         self.name = name
         self.width = width
         self.height = height
+        # Explicit VNC unix socket for capture under accel3d. None = discover
+        # it from the live domain XML when (and only when) screendump fails.
+        self.vnc_socket = vnc_socket
         self._conn = None
         self._dom = None
 
@@ -113,6 +117,17 @@ class LibvirtTransport:
         return reply
 
     def screenshot(self) -> bytes:
+        try:
+            return self._screendump()
+        except VMError as exc:
+            if "no surface" not in str(exc):
+                raise
+            # GL scanout (accel3d): QEMU has no 2D surface to dump. QEMU's
+            # egl-headless display reads the GL frame back inside QEMU and a
+            # paired VNC server serves it, so grab the frame that way.
+            return self._vnc_capture()
+
+    def _screendump(self) -> bytes:
         self._open()
         import libvirt
 
@@ -145,3 +160,64 @@ class LibvirtTransport:
         if mime == "image/png":
             return raw
         raise VMError(f"{self.name}: unsupported screenshot mime type {mime!r}")
+
+    # -- capture under GL (accel3d) -------------------------------------------
+
+    def _vnc_capture(self) -> bytes:
+        import asyncio
+
+        from .vnc import capture_png
+
+        sock = self.vnc_socket or self._discover_vnc_socket()
+        try:
+            return asyncio.run(capture_png(sock))
+        except RuntimeError as exc:
+            # asyncio.run refuses to nest inside a running loop; the server
+            # calls screenshot() from a worker thread so this is the CLI path.
+            if "running event loop" in str(exc):
+                raise VMError(f"{self.name}: VNC capture needs no running loop") from exc
+            raise
+
+    def _discover_vnc_socket(self) -> str:
+        self._open()
+        try:
+            xml = self._dom.XMLDesc(0)       # 0 = live definition, not --inactive
+        except Exception as exc:
+            raise VMError(f"{self.name}: cannot read domain XML: {exc}") from exc
+        sock = vnc_socket_from_xml(xml)
+        if not sock:
+            raise VMError(
+                f"{self.name}: screendump has no surface (3D acceleration on) and "
+                "the VM has no VNC server on a unix socket. Add to the domain: "
+                "<graphics type='egl-headless'/><graphics type='vnc' socket='on'/>"
+            )
+        return sock
+
+
+def vnc_socket_from_xml(xml: str) -> str | None:
+    """Unix socket path of a VNC graphics element in a libvirt domain XML.
+
+    Handles both spellings libvirt emits: ``<graphics type='vnc' socket='...'/>``
+    and ``<graphics type='vnc'><listen type='socket' socket='...'/></graphics>``.
+    Returns None if there is no VNC server or it is not on a unix socket.
+    """
+    import re
+
+    for m in re.finditer(r"<graphics\b([^>]*)>(.*?)</graphics>|<graphics\b([^>]*)/>",
+                         xml, re.S):
+        attrs = m.group(1) or m.group(3) or ""
+        body = m.group(2) or ""
+        if re.search(r"type\s*=\s*['\"]vnc['\"]", attrs) is None:
+            continue
+        sm = re.search(r"\bsocket\s*=\s*['\"]([^'\"]+)['\"]", attrs)
+        if sm:
+            return sm.group(1)
+        lm = re.search(r"<listen\b[^>]*type\s*=\s*['\"]socket['\"][^>]*"
+                       r"\bsocket\s*=\s*['\"]([^'\"]+)['\"]", body, re.S)
+        if lm is None:
+            # attribute order may be reversed
+            lm = re.search(r"<listen\b[^>]*\bsocket\s*=\s*['\"]([^'\"]+)['\"]"
+                           r"[^>]*type\s*=\s*['\"]socket['\"]", body, re.S)
+        if lm:
+            return lm.group(1)
+    return None
