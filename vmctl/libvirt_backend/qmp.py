@@ -12,7 +12,7 @@ QEMU's `input-send-event` takes a list of event objects:
 
     {"type": "key", "data": {"down": true,  "key": {"type": "qcode", "data": "ctrl"}}}
 
-    {"type": "wheel", "data": {"axis": "y", "value": -1}}   # one notch
+    {"type": "btn", "data": {"down": true, "button": "wheel-down"}}   # one notch
 
 This module knows nothing about libvirt. It turns the humanizer's events into
 plain dicts so the encoding can be unit-tested without a hypervisor.
@@ -37,13 +37,15 @@ TABLET_MAX = 32767
 
 _BUTTONS = {"left": "left", "right": "right", "middle": "middle"}
 
-# QEMU wheel: axis "y" is vertical (negative = down / toward the user),
-# axis "x" is horizontal (positive = right). Each event is one notch.
+# Scrolling is a *btn* event in QMP's InputEvent union (key|btn|rel|abs|mtt);
+# there is no "wheel" event type. The tablet handler (hw/input/
+# virtio-input-hid.c) turns wheel-up/down into REL_WHEEL +1/-1 on the
+# `down` edge only, and logs wheel-left/right as "unmapped button" --
+# neither QEMU tablet exposes a horizontal wheel. So left/right are
+# refused here rather than silently dropped in the guest.
 _WHEEL = {
-    "down": ("y", -1),
-    "up": ("y", 1),
-    "right": ("x", 1),
-    "left": ("x", -1),
+    "down": "wheel-down",
+    "up": "wheel-up",
 }
 
 
@@ -68,8 +70,17 @@ def key_event(key: str, down: bool) -> dict:
 
 
 def wheel_event(direction: str) -> dict:
-    axis, sign = _WHEEL[direction]
-    return {"type": "wheel", "data": {"axis": axis, "value": sign}}
+    try:
+        button = _WHEEL[direction]
+    except KeyError:
+        raise ValueError(
+            f"horizontal scroll ({direction!r}) is not supported: QEMU's "
+            "usb and virtio tablets expose only a vertical wheel "
+            "(wheel-left/right are unmapped in virtio-input-hid.c)"
+        ) from None
+    # One notch = one down edge. No matching up is needed: the handler only
+    # acts on down=true and never tracks wheel buttons as held keys.
+    return {"type": "btn", "data": {"down": True, "button": button}}
 
 
 def encode_event(event: InputEvent, width: int, height: int) -> list[dict]:

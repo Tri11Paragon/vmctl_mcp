@@ -144,6 +144,11 @@ def test_scroll_validation():
     s = make_server()
     with TestClient(s.app) as c:
         assert c.post("/vm/work/scroll", json={"direction": "sideways"}).status_code == 422
+        # QEMU tablets have no horizontal wheel (wheel-left/right unmapped in
+        # hw/input/virtio-input-hid.c): refuse at the boundary instead of
+        # humanizing + sending something the guest silently drops.
+        assert c.post("/vm/work/scroll", json={"direction": "left"}).status_code == 422
+        assert c.post("/vm/work/scroll", json={"direction": "right"}).status_code == 422
         assert c.post("/vm/work/scroll", json={"amount": 0}).status_code == 422
         assert c.post("/vm/work/scroll", json={"direction": "down", "amount": 3}).status_code == 200
 

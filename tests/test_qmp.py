@@ -46,12 +46,36 @@ def test_keys_use_qcode():
         {"type": "key", "data": {"down": False, "key": {"type": "qcode", "data": "a"}}}]
 
 
-@pytest.mark.parametrize("direction,axis,value", [
-    ("down", "y", -1), ("up", "y", 1), ("left", "x", -1), ("right", "x", 1),
+@pytest.mark.parametrize("direction, button", [
+    ("down", "wheel-down"),
+    ("up", "wheel-up"),
 ])
-def test_wheel(direction, axis, value):
+def test_wheel_is_a_btn_event(direction, button):
+    # QMP's InputEvent union is key|btn|rel|abs|mtt -- there is NO "wheel"
+    # type. Scrolling is a btn event; hw/input/virtio-input-hid.c turns
+    # wheel-up/down into REL_WHEEL +/-1 on the down edge.
     assert qmp.encode_event(Wheel(direction, 0.0), 1, 1) == [
-        {"type": "wheel", "data": {"axis": axis, "value": value}}]
+        {"type": "btn", "data": {"down": True, "button": button}}]
+
+
+@pytest.mark.parametrize("direction", ["left", "right"])
+def test_horizontal_scroll_is_refused(direction):
+    # Neither QEMU tablet exposes a horizontal wheel: virtio-input-hid.c
+    # logs wheel-left/right as "unmapped button". Refuse loudly here
+    # instead of sending something the guest silently drops.
+    with pytest.raises(ValueError, match="horizontal scroll"):
+        qmp.encode_event(Wheel(direction, 0.0), 1, 1)
+
+
+def test_every_emitted_event_type_is_in_qmp_input_event_union():
+    # Guard against inventing event types again: every dict the encoder
+    # produces must carry a discriminator QEMU's schema knows.
+    allowed = {"key", "btn", "rel", "abs", "mtt"}
+    events = [PointerMove(1, 1, 0.0), ButtonDown("left", 0.0), ButtonUp("left", 0.1),
+              Wheel("down", 0.2), KeyDown("a", 0.3), KeyUp("a", 0.4)]
+    for ev in events:
+        for obj in qmp.encode_event(ev, 100, 100):
+            assert obj["type"] in allowed, obj
 
 
 def test_paste_is_not_encoded_here():

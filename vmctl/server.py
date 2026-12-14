@@ -56,7 +56,11 @@ class TypeRequest(BaseModel):
 
 
 class ScrollRequest(BaseModel):
-    direction: str = Field("down", pattern="^(up|down|left|right)$")
+    # QEMU's usb and virtio tablets expose only a vertical wheel
+    # (wheel-left/right are unmapped in hw/input/virtio-input-hid.c), so
+    # horizontal scroll is rejected here with a 422 rather than planned,
+    # humanized, sent, and silently dropped by the guest.
+    direction: str = Field("down", pattern="^(up|down)$")
     amount: int = Field(5, ge=1, le=1000)
 
 

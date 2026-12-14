@@ -178,6 +178,13 @@ def _direct(monkeypatch, seen):
     monkeypatch.setattr(vmctl.cli, "_direct_session", fake_session)
 
 
+def test_cli_scroll_rejects_horizontal(capsys):
+    with pytest.raises(SystemExit) as ei:
+        build_parser().parse_args(["scroll", "left", "3"])
+    assert ei.value.code == 2
+    assert "invalid choice" in capsys.readouterr().err
+
+
 def test_vm_positional_is_optional_everywhere():
     for argv in (["click", "1", "2"], ["double-click", "1", "2"], ["move", "1", "2"],
                  ["drag", "1", "2", "3", "4"], ["type", "hi"], ["key", "Return"],

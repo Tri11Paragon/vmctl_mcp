@@ -143,6 +143,13 @@ def test_scroll_rejects_bad_direction(tool):
         run(tool.scroll([1, 1], "sideways", 1))
 
 
+def test_scroll_rejects_horizontal_with_reason(tool):
+    # No QEMU tablet has a horizontal wheel; the model must be told why.
+    for d in ("left", "right"):
+        with pytest.raises(ValueError, match="horizontal wheel"):
+            run(tool.scroll([1, 1], d, 1))
+
+
 def test_cursor_position(tool):
     run(tool.left_click([77, 88]))
     assert "x=77, y=88" in run(tool.cursor_position())

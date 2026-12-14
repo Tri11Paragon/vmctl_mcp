@@ -253,7 +253,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(func=lambda a, c: cmd_action(a, c, "key"))
 
     s = sub.add_parser("scroll", help="scroll DIRECTION AMOUNT")
-    s.add_argument("vm", nargs="?", default=None); s.add_argument("direction", choices=["up", "down", "left", "right"])
+    s.add_argument("vm", nargs="?", default=None)
+    s.add_argument("direction", choices=["up", "down"],
+                   help="horizontal scroll is not possible on QEMU tablets")
     s.add_argument("amount", type=int)
     s.set_defaults(func=lambda a, c: cmd_action(a, c, "scroll"))
 

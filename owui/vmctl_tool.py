@@ -234,14 +234,19 @@ class Tools:
         """Scroll the mouse wheel at the given pixel coordinates.
 
         :param coordinate: [x, y] where to scroll (the pointer moves there first).
-        :param scroll_direction: "up", "down", "left" or "right".
+        :param scroll_direction: "up" or "down". Horizontal scrolling is not
+            possible on a QEMU tablet (no horizontal wheel), so "left" and
+            "right" are rejected; use a drag or a horizontal scrollbar.
         :param scroll_amount: Number of wheel notches (roughly 3 per "click").
         :param vm: VM name (overrides the Valve).
         :param profile: human | super-human | instant (overrides the Valve).
         """
         name = self._vm(vm)
-        if scroll_direction not in ("up", "down", "left", "right"):
-            raise ValueError("scroll_direction must be up, down, left or right")
+        if scroll_direction not in ("up", "down"):
+            raise ValueError(
+                "scroll_direction must be up or down: this VM's pointer device "
+                "has no horizontal wheel, so left/right cannot be scrolled"
+            )
         x, y = coordinate
         # Move the pointer to the target first so the scroll lands where intended.
         self._action(f"/vm/{urllib.parse.quote(name)}/move{self._qs(x=x, y=y, profile=self._profile(profile))}", profile)

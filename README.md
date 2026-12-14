@@ -22,7 +22,7 @@ Open WebUI  ──HTTP──▶  vmctl serve (on the libvirt host)
 - **Planner and emitter are separate.** The planner never touches I/O: an
   action in, a `Script` of timestamped events out, deterministic for a given
   seed. That is what makes the humanizer unit-testable with no VM, and it
-  keeps the 159-test suite running in `nix flake check`.
+  keeps the 184-test suite running in `nix flake check`.
 - **Host-side I/O only.** Screenshots come from libvirt's screenshot stream;
   input goes in as QMP `input-send-event` via `qemuMonitorCommand`. No guest
   agent, no shared folder, no in-guest tooling, no extra server between OWUI
@@ -89,7 +89,7 @@ vmctl/
   server.py     FastAPI
   cli.py        vmctl serve|list|screenshot|click|type|key|scroll|doctor
 owui/vmctl_tool.py   the Open WebUI Tool
-tests/          159 tests, no VM needed (fakes)
+tests/          184 tests, no VM needed (fakes)
 flake.nix       package, app, devShell, checks, NixOS module
 ```
 
@@ -199,28 +199,26 @@ before libvirt is touched; VM down → 404; QMP rejected → 502.
 
 ## Status: what is and isn't verified
 
-**Verified here (no hypervisor available):** 159 unit tests covering the
+**Verified here (no hypervisor available):** 184 unit tests covering the
 planners' timing models and determinism, QMP encoding, emitter scheduling and
 paste delivery, cursor tracking and per-VM serialization, every HTTP endpoint,
 auth, the allowlist, config precedence, the CLI over real HTTP, and the Tool
 against a live server — including that its screenshot output matches Open
 WebUI's extraction regex exactly.
 
-**Not verifiable from this container — needs the host.** `vmctl doctor` prints
-these commands for each configured VM:
+**Host verification (NixOS, QEMU 10.2, libvirt).** `vmctl doctor` prints
+these for each configured VM.
 
-1. `nix flake check` — the flake has never been evaluated (no nix here).
-2. **libvirt screenshot under virtio-gpu + accel3d.** `virsh screenshot` and
-   `vmctl screenshot` must both return a valid image at the pinned size.
-3. **Pointer device routing.** `info mice` must show the USB tablet as the
-   *active* absolute device, otherwise abs events go nowhere.
-4. **Horizontal scroll.** `wheel` with axis `x` on a USB tablet is unverified
-   in QEMU; vertical (`y`) is standard. If `x` is dropped, `left`/`right`
-   scroll need a different mechanism.
-5. **Guest keymap.** Key events use QEMU qcodes (`spc`, `ret`, `shift+a`).
-   The guest must be on a US layout for shifted characters to land as typed.
-6. **The vision loop end to end**: a screenshot reaching the model as an
-   image and the model's next click landing on the right pixel.
+| Check | Status |
+|---|---|
+| `nix flake check` | ✅ passes (package builds, 184 tests run in the check phase) |
+| Pointer routing (`info mice`) | ✅ the absolute tablet is the active device (`<input type='tablet' bus='virtio'>` in the test VM; USB works the same) |
+| Tablet coordinate range | ✅ 0–32767 on both tablets (`INPUT_EVENT_ABS_MAX` / HID `Logical Maximum 0x7fff`), which is what `px_to_tablet` assumes |
+| Vertical scroll | encodes as QMP `btn` `wheel-up`/`wheel-down` (the only form QEMU accepts) — needs a live run |
+| Horizontal scroll | ❌ **not possible** on a QEMU tablet. Both `usb-tablet` and `virtio-tablet` expose a single wheel; `wheel-left/right` are unmapped in `hw/input/virtio-input-hid.c`. `left`/`right` are rejected with a 422 / a clear error instead of being sent and dropped. Use a drag or the scrollbar. |
+| libvirt screenshot | ⚠️ **blocked by `accel3d='yes'`.** QMP `screendump` only works when the console scanout is a 2D surface; with GL it is a texture/dmabuf and QEMU answers `no surface`. Nothing in QEMU reads a GL scanout back for screendump — only SPICE/GTK/D-Bus display backends consume it. Set `<acceleration accel3d='no'/>` (2D virtio-gpu is fine for a desktop agent) and `virsh screenshot` works. Keeping 3D requires a SPICE-client capture backend (phase 2). |
+| Guest keymap | key events are QEMU qcodes; the guest must be on a US layout for shifted characters to land as typed — needs a live run |
+| Vision loop end to end | needs Open WebUI + a vision model |
 
 ## Known limits / next
 
