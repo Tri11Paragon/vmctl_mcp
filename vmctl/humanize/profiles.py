@@ -163,6 +163,9 @@ class Humanizer:
     # -- actions -----------------------------------------------------------
 
     def mouse_move(self, start, target, seed: int | None = None) -> Script:
+        if self.config.profile.name == "instant":
+            x, y = int(round(target[0])), int(round(target[1]))
+            return Script([PointerMove(x, y, 0.0)])
         return self._pointer.move(start, target, self._s(seed))
 
     def click(self, start, target, button: str = "left", seed: int | None = None) -> Script:
