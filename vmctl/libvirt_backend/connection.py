@@ -121,17 +121,24 @@ class LibvirtTransport:
             # mimetype is an output param: libvirt tells us what it produced.
             mime = self._dom.screenshot(stream, 0, 0)
         except libvirt.libvirtError as exc:
-            stream.close()
+            # Nothing has been transferred yet; abort releases the stream.
+            stream.abort()
             raise VMError(f"{self.name}: screenshot failed: {exc}") from exc
-        chunks = []
+
+        # Drain the stream. recvAll is the idiomatic blocking read: it loops
+        # on recv() until the server signals EOF and calls abort() itself if
+        # the handler raises. virStream has no close(); the stream is finished
+        # with finish(), which must follow a complete transfer.
+        chunks: list[bytes] = []
+
+        def _sink(_stream, data: bytes, _opaque) -> None:
+            chunks.append(data)
+
         try:
-            while True:
-                data = stream.read(65536)
-                if not data:
-                    break
-                chunks.append(data)
-        finally:
-            stream.close()
+            stream.recvAll(_sink, None)
+            stream.finish()
+        except libvirt.libvirtError as exc:
+            raise VMError(f"{self.name}: screenshot stream failed: {exc}") from exc
         raw = b"".join(chunks)
         if mime == "image/x-portable-pixmap":
             return ppm_to_png(raw)
