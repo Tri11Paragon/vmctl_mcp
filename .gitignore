@@ -16,3 +16,8 @@ config.toml
 *.token
 .pytest_cache/
 .ruff_cache/
+
+# container dotfiles, not project files
+.bashrc
+.profile
+.local/
