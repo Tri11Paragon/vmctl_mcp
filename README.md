@@ -22,7 +22,7 @@ Open WebUI  ──HTTP──▶  vmctl serve (on the libvirt host)
 - **Planner and emitter are separate.** The planner never touches I/O: an
   action in, a `Script` of timestamped events out, deterministic for a given
   seed. That is what makes the humanizer unit-testable with no VM, and it
-  keeps the 157-test suite running in `nix flake check`.
+  keeps the 159-test suite running in `nix flake check`.
 - **Host-side I/O only.** Screenshots come from libvirt's screenshot stream;
   input goes in as QMP `input-send-event` via `qemuMonitorCommand`. No guest
   agent, no shared folder, no in-guest tooling, no extra server between OWUI
@@ -55,8 +55,11 @@ characters (a word or two) run at 200 WPM because people rattle off what they
 already know, speed dips to 60 WPM around character 25, then climbs back to
 the string's target by character 90. Each word then draws its own lognormal
 multiplier (σ 0.22) and each key a smaller one (σ 0.10), so two words at the
-same point in the curve never take the same time. Interval = 12 / WPM
-(5 chars per word).
+same point in the curve never take the same time. The keydown-to-keydown
+interval is 12 / WPM (5 chars per word); the key's hold lives *inside* that
+interval, so realized WPM tracks the target (a calibration test pins this:
+a 435-char string averages ≥80% of its 177 WPM target, the gap being the
+intentional dip).
 
 **Profiles.** `human` (default, the authored timing), `super-human` (same
 shapes, ~3× faster, 400 WPM cap), `instant` (no timing: one event per action,
@@ -86,7 +89,7 @@ vmctl/
   server.py     FastAPI
   cli.py        vmctl serve|list|screenshot|click|type|key|scroll|doctor
 owui/vmctl_tool.py   the Open WebUI Tool
-tests/          157 tests, no VM needed (fakes)
+tests/          159 tests, no VM needed (fakes)
 flake.nix       package, app, devShell, checks, NixOS module
 ```
 
@@ -196,7 +199,7 @@ before libvirt is touched; VM down → 404; QMP rejected → 502.
 
 ## Status: what is and isn't verified
 
-**Verified here (no hypervisor available):** 157 unit tests covering the
+**Verified here (no hypervisor available):** 159 unit tests covering the
 planners' timing models and determinism, QMP encoding, emitter scheduling and
 paste delivery, cursor tracking and per-VM serialization, every HTTP endpoint,
 auth, the allowlist, config precedence, the CLI over real HTTP, and the Tool

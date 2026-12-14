@@ -134,7 +134,11 @@ def _lognormal(rng: random.Random, sigma: float) -> float:
 
 
 def interval_from_wpm(wpm: float, cfg: TypingConfig) -> float:
-    """Seconds between two keystrokes at ``wpm`` (5 chars per word)."""
+    """Seconds from one keydown to the next at ``wpm`` (5 chars per word).
+
+    The key's hold time is *inside* this interval, not added to it, so the
+    realized typing rate matches the configured WPM.
+    """
     wpm = max(cfg.min_wpm, wpm)
     return 12.0 / wpm
 
@@ -157,50 +161,53 @@ class TypingPlanner:
             return Script([Paste(text, 0.0)])
 
         script = Script()
-        t = 0.0                     # running time
         word_mult = 1.0             # per-word speed multiplier
+        t_down = 0.0                # keydown time of the current keystroke
+        prev_down: float | None = None
         i = 0
         while i < n:
             ch = text[i]
 
-            # Word boundary: the space/newline itself is a keystroke, and the
-            # next word gets a fresh speed draw.
-            if ch in (" ", "\t", "\n", "\r"):
-                if ch in ("\n", "\r"):
-                    lo, hi = cfg.newline_pause_s
-                    t += rng.uniform(lo, hi)
-                gap = interval_from_wpm(cfg.local_wpm(i, n), cfg) * word_mult
-                gap *= _lognormal(rng, cfg.key_sigma) * 1.15   # spaces are slower
-                t += gap
-                key = char_to_keys(ch)[0]
-                hold = cfg.key_hold_s * _lognormal(rng, cfg.key_sigma)
-                script.add(KeyDown(key, t))
-                t += max(0.012, hold)
-                script.add(KeyUp(key, t))
-                word_mult = _lognormal(rng, cfg.word_sigma)
-                i += 1
-                continue
+            # Interval from the previous keydown to this one. The key's own
+            # hold, and any shift lead/lag, live *inside* this interval, so
+            # the realized keydown-to-keydown rate matches the WPM model.
+            wpm = cfg.local_wpm(i, n)
+            gap = interval_from_wpm(wpm, cfg) * word_mult
+            gap *= _lognormal(rng, cfg.key_sigma)
+            if ch in _SLOW_CHARS:
+                gap *= 1.12            # punctuation and spaces take a little longer
+            if ch in ("\n", "\r"):
+                lo, hi = cfg.newline_pause_s
+                gap += rng.uniform(lo, hi)
+            if prev_down is None:
+                t_down = 0.0
+            else:
+                t_down = prev_down + gap
 
             keys = char_to_keys(ch)
             assert keys is not None
-            # Interval into this key: local speed, word multiplier, key jitter.
-            gap = interval_from_wpm(cfg.local_wpm(i, n), cfg) * word_mult
-            gap *= _lognormal(rng, cfg.key_sigma)
-            if ch in _SLOW_CHARS:
-                gap *= 1.12            # punctuation takes a little longer
-            t += gap
             shifted = keys[0] == "shift"
-            if shifted:
-                script.add(KeyDown("shift", t))
-                t += 0.012               # shift leads the key slightly
             hold_base = cfg.shifted_hold_s if shifted else cfg.key_hold_s
             hold = max(0.012, hold_base * _lognormal(rng, cfg.key_sigma))
-            script.add(KeyDown(keys[-1], t))
-            t += hold
-            script.add(KeyUp(keys[-1], t))
+
             if shifted:
-                t += 0.006
-                script.add(KeyUp("shift", t))
+                # shift leads the key by a few ms; the key follows.
+                lead = min(0.012, hold * 0.25)
+                script.add(KeyDown("shift", t_down))
+                key_down = t_down + lead
+            else:
+                key_down = t_down
+            script.add(KeyDown(keys[-1], key_down))
+            key_up = key_down + hold
+            script.add(KeyUp(keys[-1], key_up))
+            if shifted:
+                script.add(KeyUp("shift", key_up + 0.006))
+
+            # A word boundary hands the next word a fresh speed draw.
+            if ch in (" ", "\t", "\n", "\r"):
+                word_mult = _lognormal(rng, cfg.word_sigma)
+
+            prev_down = t_down
             i += 1
         return script
 

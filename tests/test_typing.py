@@ -126,3 +126,34 @@ def test_char_to_keys(ch, keys):
 def test_untypeable_char_returns_none():
     assert char_to_keys("é") is None
     assert char_to_keys("🙂") is None
+
+
+# -- calibration ---------------------------------------------------------------
+
+def _realized_wpm(text, seed):
+    s = TypingPlanner(seed=seed).plan(text)
+    downs = [e.t for e in s if isinstance(e, KeyDown) and e.key != "shift"]
+    secs = downs[-1] - downs[0]
+    return ((len(downs) - 1) / 5) / secs * 60 if secs > 0 else 0.0
+
+
+def test_realized_wpm_tracks_target_within_20_percent():
+    """Realized keydown-to-keydown WPM must land near the configured target.
+
+    The hold time used to be added on top of the inter-key interval, which
+    made every string type ~35% slower than its target WPM. The hold now
+    lives inside the interval. The remaining gap is the within-string dip,
+    which is intentional and amortizes on longer strings.
+    """
+    cfg = TypingConfig()
+    text = "lorem ipsum dolor sit amet " * 15          # 435 chars
+    target = cfg.target_wpm(len(text))
+    vals = [_realized_wpm(text, seed) for seed in range(20)]
+    mean = statistics.mean(vals)
+    assert 0.80 * target <= mean <= 1.10 * target, (mean, target)
+
+
+def test_long_string_realized_wpm_exceeds_140():
+    text = "lorem ipsum dolor sit amet " * 15
+    vals = [_realized_wpm(text, seed) for seed in range(10)]
+    assert statistics.mean(vals) > 140
