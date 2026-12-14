@@ -1,4 +1,3 @@
-import io
 import json
 import threading
 import time
@@ -53,7 +52,6 @@ def test_scroll_rejects_bad_direction():
 
 
 def test_doctor_prints_host_checks(capsys):
-    cfg_path = None
     rc = main(["doctor"])
     out = capsys.readouterr().out
     assert rc == 0

@@ -16,8 +16,7 @@ from typing import Optional
 
 from ..humanize.events import Script
 from ..humanize.profiles import Humanizer
-from ..humanize import pointer as pointer_mod
-from .connection import Transport, VMError
+from .connection import Transport
 from .emitter import Emitter
 
 

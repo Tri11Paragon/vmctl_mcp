@@ -1,5 +1,3 @@
-import math
-import pytest
 
 from vmctl.humanize.events import ButtonDown, ButtonUp, PointerMove
 from vmctl.humanize.pointer import FallbackPath, PointerPlanner, px_to_tablet

@@ -5,7 +5,7 @@ import time
 import pytest
 
 from vmctl.humanize.events import (
-    ButtonDown, ButtonUp, KeyDown, KeyUp, Paste, PointerMove, Script, Wheel,
+    KeyDown, KeyUp, Paste, PointerMove, Script,
 )
 from vmctl.humanize.profiles import Humanizer
 from vmctl.libvirt_backend.emitter import Emitter, _group_by_time

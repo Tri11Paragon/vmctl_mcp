@@ -179,7 +179,6 @@ class ABCurvesPath:
 
     def path(self, start, target, seed: int) -> list[tuple[float, int, int]]:
         self._ensure(start)
-        ab = self._abcurves
         # ABCurves' Y axis points up; screen pixels point down.
         sx, sy = self._pos
         tx, ty = float(target[0]), float(-target[1])

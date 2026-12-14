@@ -11,7 +11,6 @@ can override it per call if the server allows.
 from __future__ import annotations
 
 import dataclasses
-import random
 from dataclasses import dataclass
 from typing import Optional
 
@@ -22,7 +21,6 @@ from . import typing as typing_mod
 from .events import (
     ButtonDown,
     ButtonUp,
-    InputEvent,
     KeyDown,
     KeyUp,
     Paste,

@@ -16,7 +16,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from . import __version__
-from .config import Config, load
+from .config import Config
 from .humanize.profiles import Humanizer, get_profile
 from .libvirt_backend.connection import LibvirtTransport, QMPError, VMError
 from .libvirt_backend.session import Session

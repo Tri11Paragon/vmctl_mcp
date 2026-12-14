@@ -1,6 +1,6 @@
 import pytest
 
-from vmctl.humanize.events import ButtonDown, ButtonUp, KeyDown, KeyUp, Paste, PointerMove, Wheel
+from vmctl.humanize.events import ButtonDown, Paste, PointerMove
 from vmctl.humanize.profiles import PROFILES, Humanizer, get_profile
 
 
