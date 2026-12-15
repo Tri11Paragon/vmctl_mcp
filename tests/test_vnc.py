@@ -36,8 +36,10 @@ class FakeRFBServer:
     """Strict RFB 3.8 server: None auth, raw encoding, one full update."""
 
     def __init__(self, split_rects: bool = False, auth: bytes = b"\x01",
-                 refuse: str | None = None, encoding: int = 0):
+                 refuse: str | None = None, encoding: int = 0,
+                 noise: bool = False):
         self.split_rects = split_rects
+        self.noise = noise
         self.auth = auth
         self.refuse = refuse
         self.encoding = encoding
@@ -108,7 +110,12 @@ async def _handle(self, reader, writer):  # noqa: N805 (bound as FakeRFBServer._
         else:
             raise AssertionError(f"unexpected client message type {t}")
 
-    # One FramebufferUpdate
+    # One FramebufferUpdate, optionally preceded by unsolicited messages
+    # (Bell + ServerCutText: what QEMU pushes on beep/clipboard activity).
+    if self.noise:
+        writer.write(b"\x02")                        # Bell
+        cut = b"a guest pasted this"
+        writer.write(b"\x03" + b"\x00" * 7 + struct.pack(">I", len(cut)) + cut)
     frame = _frame()
     if self.split_rects:
         writer.write(b"\x00" + struct.pack(">H", 2))   # 2 rects: top 2 rows, bottom row
@@ -179,6 +186,14 @@ def test_refuses_server_that_refuses_connection(sock):
 def test_refuses_non_raw_encoding(sock):
     with pytest.raises(VNCError, match="encoding -239"):
         run(_serve_and_capture(sock, encoding=-239))
+
+
+def test_capture_skips_unsolicited_server_messages(sock):
+    # Bell (guest beep) + ServerCutText (clipboard) racing the capture.
+    png = run(_serve_and_capture(sock, noise=True))
+    expected = [(10 * x + 1, 10 * y + 2, 100 + x + 10 * y)
+                for y in range(H) for x in range(W)]
+    assert _png_pixels(png) == expected
 
 
 def test_missing_socket_is_vncerror(tmp_path):

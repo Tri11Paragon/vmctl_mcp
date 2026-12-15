@@ -114,24 +114,41 @@ async def _handshake_and_read(reader: asyncio.StreamReader,
     writer.write(b"\x03\x00" + struct.pack(">HHHH", 0, 0, width, height))
     await writer.drain()
 
-    # -- read exactly one FramebufferUpdate, all rectangles ----------------
+    # -- read one FramebufferUpdate, skipping unrelated server messages -----
+    # QEMU pushes unsolicited messages any time: SetColourMapEntries, Bell
+    # (guest console beep), ServerCutText (guest clipboard). RFC 6143 s7.6.
     img = bytearray(width * height * 4)
     covered = 0
     while covered < width * height:
-        if (await _exact(reader, 1))[0] != 0:
-            raise VNCError("unexpected non-framebuffer message during capture")
-        n_rects = struct.unpack(">H", await _exact(reader, 2))[0]
-        if n_rects == 0:
-            continue
-        for _ in range(n_rects):
-            x, y, w, h, enc = struct.unpack(">HHHHi", await _exact(reader, 12))
-            if enc != ENCODING_RAW:
-                raise VNCError(f"server sent encoding {enc}; only raw is supported")
-            data = await _exact(reader, w * h * 4)
-            for row in range(h):
-                off = ((y + row) * width + x) * 4
-                img[off:off + w * 4] = data[row * w * 4:(row + 1) * w * 4]
-            covered += w * h
+        msg_type = (await _exact(reader, 1))[0]
+        if msg_type == 0:                                    # FramebufferUpdate
+            n_rects = struct.unpack(">H", await _exact(reader, 2))[0]
+            if n_rects == 0:
+                continue
+            for _ in range(n_rects):
+                x, y, w, h, enc = struct.unpack(">HHHHi", await _exact(reader, 12))
+                if enc == -223:                              # DesktopSize resize
+                    raise VNCError(
+                        f"VNC framebuffer resized to {w}x{h} mid-capture; retry")
+                if enc != ENCODING_RAW:
+                    raise VNCError(f"server sent encoding {enc}; only raw is supported")
+                data = await _exact(reader, w * h * 4)
+                for row in range(h):
+                    off = ((y + row) * width + x) * 4
+                    img[off:off + w * 4] = data[row * w * 4:(row + 1) * w * 4]
+                covered += w * h
+        elif msg_type == 1:                                  # SetColourMapEntries
+            await _exact(reader, 5)                          # pad + first + n
+            n = struct.unpack(">H", await _exact(reader, 2))[0]
+            await _exact(reader, n * 6)
+        elif msg_type == 2:                                  # Bell
+            pass
+        elif msg_type == 3:                                  # ServerCutText
+            await _exact(reader, 7)                          # pad + length
+            n = struct.unpack(">I", await _exact(reader, 4))[0]
+            await _exact(reader, n)
+        else:
+            raise VNCError(f"unexpected VNC message type {msg_type} during capture")
 
     # -- to PNG ---------------------------------------------------------------
     # Requested format: 32bpp, little-endian, red-shift 16 / green 8 / blue 0.
