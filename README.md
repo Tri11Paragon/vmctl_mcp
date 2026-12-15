@@ -149,6 +149,22 @@ binds the configured host/port, and passes the token to the tool via
 `Authorization: Bearer <token>`. Point the Open WebUI tool's
 `VMCTL_URL`/`VMCTL_TOKEN` at `http://<host>:8400`.
 
+### MCP wrapper (connectors, Claude Desktop, any MCP client)
+
+The same operations are also exposed over the Model Context Protocol
+(streamable HTTP) so MCP-native clients can drive the VMs without the
+Open WebUI tool class:
+
+```sh
+VMCTL_URL=http://192.168.69.2:8400 VMCTL_TOKEN=... nix run .#vmctl-mcp
+# listens on 127.0.0.1:8401; VMCTL_MCP_HOST/VMCTL_MCP_PORT to change
+```
+
+Point the Open WebUI connector at `http://<host>:8401/mcp`. The wrapper
+is a thin translator: every tool call is one authenticated REST call to
+the vmctl server, and it holds no VM state. Tool vocabulary is identical
+to the OWUI tool (screenshot, click, type, key, scroll, ...).
+
 Or as a NixOS service:
 
 ```nix

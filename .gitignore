@@ -21,3 +21,6 @@ config.toml
 .bashrc
 .profile
 .local/
+
+# vmctl bearer token (secret, never commit)
+.token.env

@@ -18,10 +18,13 @@ dependencies = [
 
 [project.optional-dependencies]
 curves = ["abcurves>=2.0.0"]
+# MCP wrapper (vmctl.mcp_server): Model Context Protocol front-end.
+mcp = ["mcp>=1.2,<2", "httpx>=0.27"]
 dev = ["pytest>=8", "ruff>=0.5", "httpx>=0.27"]
 
 [project.scripts]
 vmctl = "vmctl.cli:main"
+vmctl-mcp = "vmctl.mcp_server:main"
 
 [tool.setuptools.packages.find]
 include = ["vmctl*"]

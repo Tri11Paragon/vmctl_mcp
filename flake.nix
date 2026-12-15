@@ -28,6 +28,8 @@
             uvicorn
             pillow
             pydantic
+            mcp
+            httpx
           ];
 
           # The tests must not need a hypervisor: they run against fakes.
@@ -56,12 +58,18 @@
           meta.description = "Humanized computer-use control of KVM/libvirt VMs";
         };
 
+        apps.vmctl-mcp = {
+          type = "app";
+          program = "${vmctl}/bin/vmctl-mcp";
+          meta.description = "vmctl MCP wrapper (streamable HTTP, default :8401)";
+        };
+
         checks.vmctl = vmctl;
 
         devShells.default = pkgs.mkShell {
           packages = [
             (python.withPackages (ps: with ps; [
-              pytest httpx pillow fastapi uvicorn pydantic libvirt-python
+              pytest httpx pillow fastapi uvicorn pydantic libvirt-python mcp
             ]))
             pkgs.libvirt
           ];
