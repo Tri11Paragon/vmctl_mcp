@@ -137,7 +137,34 @@ def cmd_screenshot(args, cfg: Config) -> int:
     return 0
 
 
+def _unescape(text: str) -> str:
+    """CLI boundary: turn typed backslash sequences into control chars.
+
+    Shells differ in what reaches argv ("\n" in quotes is backslash+n in
+    bash and zsh alike), so `type --escape 'a\nb'` works the same
+    everywhere without depending on $'...' quoting.
+    """
+    out: list[str] = []
+    i = 0
+    while i < len(text):
+        if text[i] == "\\" and i + 1 < len(text):
+            nxt = text[i + 1]
+            if nxt == "n":
+                out.append("\n"); i += 2; continue
+            if nxt == "t":
+                out.append("\t"); i += 2; continue
+            if nxt == "r":
+                out.append("\r"); i += 2; continue
+            if nxt == "\\":
+                out.append("\\"); i += 2; continue
+            # unknown sequence: keep both characters verbatim
+        out.append(text[i]); i += 1
+    return "".join(out)
+
+
 def cmd_action(args, cfg: Config, action: str) -> int:
+    if getattr(args, "escape", False) and action == "type":
+        args.text = _unescape(args.text)
     if args.url:
         if action in ("click", "double_click", "move"):
             path = f"/vm/{args.vm}/{action}?x={args.x}&y={args.y}"
@@ -249,8 +276,11 @@ def build_parser() -> argparse.ArgumentParser:
         s.add_argument(a, type=int)
     s.set_defaults(func=lambda a, c: cmd_action(a, c, "drag"))
 
-    s = sub.add_parser("type", help="type text")
+    s = sub.add_parser("type", help="type text (--escape for backslash sequences)")
     s.add_argument("vm", nargs="?", default=None); s.add_argument("text")
+    s.add_argument("--escape", action="store_true",
+                   help="interpret backslash sequences in TEXT: \\n newline, "
+                        "\\t tab, \\r carriage return, \\\\ backslash")
     s.set_defaults(func=lambda a, c: cmd_action(a, c, "type"))
 
     s = sub.add_parser("key", help="press a key combo, e.g. ctrl+c or Return")

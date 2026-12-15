@@ -6,7 +6,7 @@ import urllib.request
 import pytest
 
 import vmctl.cli
-from vmctl.cli import build_parser, main
+from vmctl.cli import _unescape, build_parser, main
 from vmctl.config import Config, VMSpec
 from vmctl.server import Server
 
@@ -45,6 +45,18 @@ def _parser_ok(argv):
 ])
 def test_parser(argv, cmd):
     assert _parser_ok(argv) == cmd
+
+
+def test_type_escape_flag_translates_sequences():
+    # CLI boundary: shells hand argv literal backslashes, so --escape turns
+    # the two characters backslash+n into a newline (typed as Return), etc.
+    a = build_parser().parse_args(["type", "a\\nb", "--escape"])
+    assert _unescape(a.text) == "a\nb"
+    a = build_parser().parse_args(["type", "a\\\\nb", "--escape"])
+    assert _unescape(a.text) == "a\\nb"      # escaped backslash stays literal
+    a = build_parser().parse_args(["type", "tab\\there"])
+    assert _unescape(a.text) == "tab\there"
+    assert _unescape("no flags") == "no flags"
 
 
 def test_scroll_rejects_bad_direction():

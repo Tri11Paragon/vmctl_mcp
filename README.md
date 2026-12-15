@@ -109,8 +109,9 @@ nix run . -- serve
 nix run . -- screenshot myvm /tmp/shot.png
 nix run . -- click myvm 640 400
 nix run . -- type myvm "hello"
-# real newline/tab: bash ANSI-C quoting ($'...') or the server's JSON API
-nix run . -- type myvm $'line one\nline two'
+# \n etc. arrive as literal backslashes in any POSIX shell; --escape turns
+# them into real newline/tab (typed as Return/Tab):
+nix run . -- type myvm --escape "line one\nline two\ttabbed"
 ```
 
 Or as a NixOS service:
