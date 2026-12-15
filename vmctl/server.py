@@ -81,10 +81,13 @@ class HealthResponse(BaseModel):
 class Server:
     """Owns the FastAPI app, config and one Session per VM."""
 
-    def __init__(self, config: Config, transport_factory=None) -> None:
+    def __init__(self, config: Config, transport_factory=None,
+                 running_check=None) -> None:
         self.config = config
         self.sessions: dict[str, Session] = {}
         self._transport_factory = transport_factory
+        # liveness probe for the VM list; None = don't report running state
+        self._running_check = running_check
         self.app = FastAPI(
             title="vmctl",
             version=__version__,
@@ -179,8 +182,14 @@ class Server:
         @app.get("/vms", response_model=VMListResponse)
         async def list_vms(request: Request):
             auth(request)
-            return VMListResponse(vms=[VMInfo(name=s.name, width=s.width, height=s.height)
-                                       for s in cfg.vms.values()])
+
+            def info(s):
+                running = (self._running_check(s.name)
+                           if self._running_check is not None else None)
+                return VMInfo(name=s.name, width=s.width, height=s.height,
+                              running=running)
+
+            return VMListResponse(vms=[info(s) for s in cfg.vms.values()])
 
         @app.get("/vm/{vm}/screenshot", response_class=Response)
         async def screenshot(vm: str, request: Request):

@@ -33,8 +33,14 @@ def make_server(token="", profile="instant", **cfg_kwargs):
         return t
 
     cfg = Config(token=token, default_profile=profile, vms={"work": VMSpec("work")}, **cfg_kwargs)
-    server = Server(cfg, transport_factory=factory)
+    checks: dict[str, bool] = {}
+
+    def running_check(name):
+        return checks.get(name)
+
+    server = Server(cfg, transport_factory=factory, running_check=running_check)
     server.test_transports = transports
+    server.test_running_checks = checks
     return server
 
 
@@ -53,6 +59,27 @@ def test_healthz_no_auth():
     assert body["status"] == "ok"
     assert body["vms"] == ["work"]
     assert body["auth"] is True
+
+
+def test_vms_reports_running_state():
+    s = make_server()
+    s.test_running_checks["work"] = True
+    with TestClient(s.app) as c:
+        body = c.get("/vms").json()
+    assert body["vms"][0]["running"] is True
+    s.test_running_checks["work"] = False
+    with TestClient(s.app) as c:
+        body = c.get("/vms").json()
+    assert body["vms"][0]["running"] is False
+
+
+def test_vms_running_null_when_no_check():
+    # liveness probing is opt-in (injected); without it the field stays null
+    s = make_server()
+    s._running_check = None
+    with TestClient(s.app) as c:
+        body = c.get("/vms").json()
+    assert body["vms"][0]["running"] is None
 
 
 def test_vms_requires_auth_when_token_set():

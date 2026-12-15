@@ -45,6 +45,22 @@ def ppm_to_png(ppm: bytes) -> bytes:
     return buf.getvalue()
 
 
+def domain_running(uri: str, name: str) -> bool:
+    """Cheap liveness probe for the VM list (does not build a Session)."""
+    import libvirt
+
+    try:
+        conn = libvirt.open(uri)
+    except libvirt.libvirtError:
+        return False
+    try:
+        return conn.lookupByName(name).isActive()
+    except libvirt.libvirtError:
+        return False
+    finally:
+        conn.close()
+
+
 class LibvirtTransport:
     """A live libvirt domain, opened lazily and reused.
 

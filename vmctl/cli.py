@@ -87,7 +87,9 @@ def cmd_serve(args, cfg: Config) -> int:
 
     from .server import Server
 
-    server = Server(cfg)
+    from .libvirt_backend.connection import domain_running
+
+    server = Server(cfg, running_check=lambda name: domain_running(cfg.libvirt_uri, name))
     print(f"vmctl {__version__} listening on http://{cfg.host}:{cfg.port}  "
           f"(auth {'on' if cfg.auth_enabled else 'OFF'}, profile={cfg.default_profile}, "
           f"vms={sorted(cfg.vms) or 'none'})")
