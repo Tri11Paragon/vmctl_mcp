@@ -109,6 +109,8 @@ nix run . -- serve
 nix run . -- screenshot myvm /tmp/shot.png
 nix run . -- click myvm 640 400
 nix run . -- type myvm "hello"
+# real newline/tab: bash ANSI-C quoting ($'...') or the server's JSON API
+nix run . -- type myvm $'line one\nline two'
 ```
 
 Or as a NixOS service:
