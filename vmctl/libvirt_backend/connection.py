@@ -188,8 +188,10 @@ class LibvirtTransport:
         if not sock:
             raise VMError(
                 f"{self.name}: screendump has no surface (3D acceleration on) and "
-                "the VM has no VNC server on a unix socket. Add to the domain: "
-                "<graphics type='egl-headless'/> and "
+                "the VM has no VNC server on a unix socket. Add to the domain "
+                "(and remove <gl/> from any spice graphics -- libvirt forbids "
+                "two OpenGL displays): "
+                "<graphics type='egl-headless'><gl rendernode='/dev/dri/by-path/...'/></graphics> "
                 "<graphics type='vnc'><listen type='socket'/></graphics>"
             )
         return sock
