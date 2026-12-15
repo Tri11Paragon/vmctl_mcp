@@ -126,17 +126,26 @@ services.vmctl = {
 };
 ```
 
-Generate the token once (the module reads it via EnvironmentFile, so it
-never lands in the Nix store or the world-readable config):
+Generate the token once. Secrets cannot live in the Nix store, so the
+file itself is imperative -- that is the standard NixOS pattern for a
+single secret without secret-management tooling (with agenix or
+sops-nix, point `tokenFile` at their rendered path instead):
 
 ```sh
-sudo install -m 600 -o root -g vmctl /dev/null /etc/vmctl/token.env
-echo "VMCTL_TOKEN=$(openssl rand -hex 32)" | sudo tee /etc/vmctl/token.env >/dev/null
-sudo chmod 640 /etc/vmctl/token.env   # readable by group vmctl (the service user)
+sudo install -m 700 -o root -g root -d /etc/vmctl
+printf 'VMCTL_TOKEN=%s\n' "$(openssl rand -hex 32)"   | sudo tee /etc/vmctl/token.env > /dev/null
+sudo chmod 400 /etc/vmctl/token.env
 ```
 
-The service runs as the `vmctl` system user (member of `libvirtd`), binds
-the configured host/port, and passes the token to the tool via
+`root:root 400` is correct, not a mistake: systemd reads
+`EnvironmentFile` as root before dropping to the service user, so the
+`vmctl` user never needs read access to the token. Enable the module
+and switch first -- the `vmctl` user/group are created by the module
+itself (`users.users.vmctl` / `users.groups.vmctl`); they do not exist
+before your first `nixos-rebuild` with `services.vmctl.enable = true`.
+
+The service runs as the `vmctl` system user (member of `libvirtd`),
+binds the configured host/port, and passes the token to the tool via
 `Authorization: Bearer <token>`. Point the Open WebUI tool's
 `VMCTL_URL`/`VMCTL_TOKEN` at `http://<host>:8400`.
 
