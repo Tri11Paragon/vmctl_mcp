@@ -117,7 +117,7 @@ async def _handle(self, reader, writer):  # noqa: N805 (bound as FakeRFBServer._
         writer.write(b"\x02")                        # Bell
         cut = b"a guest pasted this"
         writer.write(b"\x03" + b"\x00" * 3 + struct.pack(">I", len(cut)) + cut)
-        writer.write(b"\x00" + struct.pack(">H", 1))  # a small real update
+        writer.write(b"\x00\x00" + struct.pack(">H", 1))  # pad + nrects
         writer.write(struct.pack(">HHHHi", 0, 0, W, H, 0))
         writer.write(_frame())
         writer.write(b"\x02")                        # Bell again
@@ -125,13 +125,13 @@ async def _handle(self, reader, writer):  # noqa: N805 (bound as FakeRFBServer._
         writer.write(b"\x00" * 24)
     frame = _frame()
     if self.split_rects:
-        writer.write(b"\x00" + struct.pack(">H", 2))   # 2 rects: top 2 rows, bottom row
+        writer.write(b"\x00\x00" + struct.pack(">H", 2))  # pad + nrects
         writer.write(struct.pack(">HHHHi", 0, 0, W, 2, self.encoding))
         writer.write(frame[:W * 2 * 4])
         writer.write(struct.pack(">HHHHi", 0, 2, W, 1, self.encoding))
         writer.write(frame[W * 2 * 4:])
     else:
-        writer.write(b"\x00" + struct.pack(">H", 1))
+        writer.write(b"\x00\x00" + struct.pack(">H", 1))
         writer.write(struct.pack(">HHHHi", 0, 0, W, H, self.encoding))
         writer.write(frame)
     await writer.drain()
@@ -248,7 +248,7 @@ def test_capture_skips_qemu_private_audio_messages(sock):
             w.write(b"\xff\x01" + struct.pack(">H", 1))          # BEGIN (BE u16 sub)
             w.write(b"\xff\x01" + struct.pack(">H", 2)
                     + struct.pack(">I", len(pcm)) + pcm)        # DATA
-            w.write(b"\x00" + struct.pack(">H", 1))
+            w.write(b"\x00\x00" + struct.pack(">H", 1))
             w.write(struct.pack(">HHHHi", 0, 0, W, H, 0))
             w.write(_frame())
             await w.drain()

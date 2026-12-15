@@ -145,6 +145,7 @@ async def _handshake_and_read(reader: asyncio.StreamReader,
         msg_type = (await _exact(reader, 1))[0]
         _dbg(f"msg type {msg_type} (covered {covered}/{width * height})")
         if msg_type == 0:                                    # FramebufferUpdate
+            await _exact(reader, 1)                          # padding byte
             n_rects = struct.unpack(">H", await _exact(reader, 2))[0]
             if n_rects == 0:
                 continue

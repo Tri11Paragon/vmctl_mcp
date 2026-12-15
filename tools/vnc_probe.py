@@ -69,9 +69,9 @@ sk.sendall(b"\x03\x00" + struct.pack(">HHHH", 0, 0, w, h))
 for i in range(8):
     t = rx(1, f"byte[{i}]")[0]
     if t == 0:
-        hdr = rx(14, "  FBU: nrects + rect0 header")
-        nrects = struct.unpack(">H", hdr[0:2])[0]
-        x, y, rw, rh, enc = struct.unpack(">HHHHi", hdr[2:14])
+        hdr = rx(15, "  FBU: pad + nrects + rect0 header")
+        nrects = struct.unpack(">H", hdr[1:3])[0]
+        x, y, rw, rh, enc = struct.unpack(">HHHHi", hdr[3:15])
         print(f"  FBU nrects={nrects}; rect0 x={x} y={y} w={rw} h={rh} enc={enc}")
         if enc == 0 and rw * rh * 4 <= 1 << 20:
             rx(rw * rh * 4, "  rect0 raw pixels")
