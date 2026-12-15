@@ -150,14 +150,18 @@ async def _handshake_and_read(reader: asyncio.StreamReader,
                     img[off:off + w * 4] = data[row * w * 4:(row + 1) * w * 4]
                 covered += w * h
         elif msg_type == 1:                                  # SetColourMapEntries
-            await _exact(reader, 5)                          # pad + first + n
-            n = struct.unpack(">H", await _exact(reader, 2))[0]
+            # RFC 6143 s7.6.2: pad(1) + first(U16) + count(U16) = 5 bytes,
+            # count included, then count*6 bytes of RGB triples.
+            hdr = await _exact(reader, 5)
+            n = struct.unpack(">H", hdr[3:5])[0]
             await _exact(reader, n * 6)
-        elif msg_type == 2:                                  # Bell
+        elif msg_type == 2:                                  # Bell: no payload
             pass
         elif msg_type == 3:                                  # ServerCutText
-            await _exact(reader, 7)                          # pad + length
-            n = struct.unpack(">I", await _exact(reader, 4))[0]
+            # RFC 6143 s7.6.4: pad(3) + length(U32) = 7 bytes, length included,
+            # then that many text bytes.
+            hdr = await _exact(reader, 7)
+            n = struct.unpack(">I", hdr[3:7])[0]
             await _exact(reader, n)
         else:
             raise VNCError(f"unexpected VNC message type {msg_type} during capture")

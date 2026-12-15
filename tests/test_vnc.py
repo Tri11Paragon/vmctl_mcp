@@ -110,12 +110,19 @@ async def _handle(self, reader, writer):  # noqa: N805 (bound as FakeRFBServer._
         else:
             raise AssertionError(f"unexpected client message type {t}")
 
-    # One FramebufferUpdate, optionally preceded by unsolicited messages
-    # (Bell + ServerCutText: what QEMU pushes on beep/clipboard activity).
+    # Noise, then a first full update, then MORE noise, then the real frame:
+    # over-consuming any skip corrupts the second frame and fails the pixel
+    # assertion (byte-stealing bugs survive a single-frame test).
     if self.noise:
         writer.write(b"\x02")                        # Bell
         cut = b"a guest pasted this"
-        writer.write(b"\x03" + b"\x00" * 7 + struct.pack(">I", len(cut)) + cut)
+        writer.write(b"\x03" + b"\x00" * 3 + struct.pack(">I", len(cut)) + cut)
+        writer.write(b"\x00" + struct.pack(">H", 1))  # a small real update
+        writer.write(struct.pack(">HHHHi", 0, 0, W, H, 0))
+        writer.write(_frame())
+        writer.write(b"\x02")                        # Bell again
+        writer.write(b"\x01\x00" + struct.pack(">HH", 0, 4))  # SetColourMapEntries x4
+        writer.write(b"\x00" * 24)
     frame = _frame()
     if self.split_rects:
         writer.write(b"\x00" + struct.pack(">H", 2))   # 2 rects: top 2 rows, bottom row
