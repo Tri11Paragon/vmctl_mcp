@@ -107,7 +107,23 @@
               description = "VMs this server may drive, with their pinned display size.";
             };
             port = mkOption { type = types.int; default = 8400; };
-            host = mkOption { type = types.str; default = "127.0.0.1"; };
+            host = mkOption {
+              type = types.str;
+              default = "127.0.0.1";
+              description = ''
+                Bind address. Loopback (default) = host-local only. For LAN
+                access set 0.0.0.0 (all interfaces) or a specific IP, set a
+                tokenFile, and consider also limiting by firewall rules.
+              '';
+            };
+            openFirewall = mkOption {
+              type = types.bool;
+              default = false;
+              description = ''
+                Open cfg.port in networking.firewall. Only meaningful with a
+                non-loopback host; requires a tokenFile for any real security.
+              '';
+            };
             allowProfileOverride = mkOption {
               type = types.bool;
               default = true;
@@ -144,8 +160,17 @@
                 Restart = "on-failure";
                 # Talk to libvirtd over its local socket; no network needed.
                 PrivateTmp = true;
+                # Hardening: the service only talks to libvirtd's socket and
+                # serves HTTP; no other paths needed.
+                NoNewPrivileges = true;
+                ProtectSystem = "strict";
+                ProtectHome = true;
+                RestrictAddressFamilies = [ "AF_UNIX" "AF_INET" "AF_INET6" ];
               };
             };
+
+            networking.firewall.allowedTCPPorts =
+              mkIf cfg.openFirewall [ cfg.port ];
           };
         };
 

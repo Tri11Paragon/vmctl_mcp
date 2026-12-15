@@ -114,6 +114,32 @@ nix run . -- type myvm "hello"
 nix run . -- type myvm --escape "line one\nline two\ttabbed"
 ```
 
+### NixOS service (LAN)
+
+```nix
+services.vmctl = {
+  enable = true;
+  host = "0.0.0.0";            # listen on all interfaces (LAN)
+  openFirewall = true;         # networking.firewall.allowedTCPPorts += 8400
+  tokenFile = "/etc/vmctl/token.env";
+  vms = [{ name = "nixos_ai"; width = 1280; height = 800; }];
+};
+```
+
+Generate the token once (the module reads it via EnvironmentFile, so it
+never lands in the Nix store or the world-readable config):
+
+```sh
+sudo install -m 600 -o root -g vmctl /dev/null /etc/vmctl/token.env
+echo "VMCTL_TOKEN=$(openssl rand -hex 32)" | sudo tee /etc/vmctl/token.env >/dev/null
+sudo chmod 640 /etc/vmctl/token.env   # readable by group vmctl (the service user)
+```
+
+The service runs as the `vmctl` system user (member of `libvirtd`), binds
+the configured host/port, and passes the token to the tool via
+`Authorization: Bearer <token>`. Point the Open WebUI tool's
+`VMCTL_URL`/`VMCTL_TOKEN` at `http://<host>:8400`.
+
 Or as a NixOS service:
 
 ```nix
