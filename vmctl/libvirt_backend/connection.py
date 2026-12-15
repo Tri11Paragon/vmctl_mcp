@@ -189,7 +189,8 @@ class LibvirtTransport:
             raise VMError(
                 f"{self.name}: screendump has no surface (3D acceleration on) and "
                 "the VM has no VNC server on a unix socket. Add to the domain: "
-                "<graphics type='egl-headless'/><graphics type='vnc' socket='on'/>"
+                "<graphics type='egl-headless'/> and "
+                "<graphics type='vnc'><listen type='socket'/></graphics>"
             )
         return sock
 

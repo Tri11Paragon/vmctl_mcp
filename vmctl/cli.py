@@ -195,7 +195,7 @@ def cmd_doctor(args, cfg: Config) -> int:
         print("  # breaks it (QEMU: 'no surface'). vmctl then captures via VNC, which")
         print("  # needs egl-headless + a VNC server on a unix socket in the domain:")
         print("  #   <graphics type='egl-headless'/>")
-        print("  #   <graphics type='vnc' socket='on'/>")
+        print("  #   <graphics type='vnc'><listen type='socket'/></graphics>")
         print(f"  virsh -c {cfg.libvirt_uri} dumpxml {name} | grep -E '<video>|accel3d|<graphics'")
         print(f"  virsh -c {cfg.libvirt_uri} screenshot {name} /tmp/{name}.ppm")
         print(f"  vmctl screenshot {name} /tmp/{name}.png")
