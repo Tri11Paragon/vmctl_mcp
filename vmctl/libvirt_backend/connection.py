@@ -168,33 +168,54 @@ class LibvirtTransport:
 
         from .vnc import capture_png
 
-        sock = self.vnc_socket or self._discover_vnc_socket()
+        target: str | int
+        if self.vnc_socket:
+            target = self.vnc_socket          # explicit TOML override: direct connect
+        else:
+            # Preferred: get the connection FD from libvirt itself. The socket
+            # is root-owned under /var/lib/libvirt/qemu/domain-<id>/, but the
+            # libvirt connection already carries the user's rights, and
+            # openGraphicsFD dups the connected socket across it. No perms to
+            # manage. Index: graphics order is [spice, egl-headless, vnc]; use
+            # the live XML so we know where VNC actually is.
+            self._open()
+            idx = self._vnc_graphics_index()
+            if idx is None:
+                raise VMError(
+                    f"{self.name}: screendump has no surface (3D acceleration on) "
+                    "and the VM has no VNC graphics. Add to the domain (and remove "
+                    "<gl/> from spice -- libvirt forbids two OpenGL displays): "
+                    "<graphics type='egl-headless'><gl rendernode='/dev/dri/by-path/...'/></graphics> "
+                    "and <graphics type='vnc'><listen type='socket'/></graphics>"
+                )
+            try:
+                target = self._dom.openGraphicsFD(idx)
+            except Exception as exc:
+                # Binding lacks the method, or the daemon refused (e.g. pre-1.2.8).
+                # Fall back to a direct socket connect, which needs file perms.
+                sock = vnc_socket_from_xml(self._dom.XMLDesc(0))
+                if not sock:
+                    raise VMError(
+                        f"{self.name}: openGraphicsFD unavailable ({exc}) and no "
+                        "VNC unix socket found in the live XML"
+                    ) from exc
+                target = sock
         try:
-            return asyncio.run(capture_png(sock))
+            return asyncio.run(capture_png(target))
         except RuntimeError as exc:
-            # asyncio.run refuses to nest inside a running loop; the server
-            # calls screenshot() from a worker thread so this is the CLI path.
             if "running event loop" in str(exc):
                 raise VMError(f"{self.name}: VNC capture needs no running loop") from exc
             raise
 
-    def _discover_vnc_socket(self) -> str:
+    def _vnc_graphics_index(self) -> int | None:
         self._open()
-        try:
-            xml = self._dom.XMLDesc(0)       # 0 = live definition, not --inactive
-        except Exception as exc:
-            raise VMError(f"{self.name}: cannot read domain XML: {exc}") from exc
-        sock = vnc_socket_from_xml(xml)
-        if not sock:
-            raise VMError(
-                f"{self.name}: screendump has no surface (3D acceleration on) and "
-                "the VM has no VNC server on a unix socket. Add to the domain "
-                "(and remove <gl/> from any spice graphics -- libvirt forbids "
-                "two OpenGL displays): "
-                "<graphics type='egl-headless'><gl rendernode='/dev/dri/by-path/...'/></graphics> "
-                "<graphics type='vnc'><listen type='socket'/></graphics>"
-            )
-        return sock
+        import re
+
+        xml = self._dom.XMLDesc(0)
+        for i, m in enumerate(re.finditer(r"<graphics\b[^>]*type\s*=\s*['\"]([^'\"]+)['\"]", xml)):
+            if m.group(1) == "vnc":
+                return i
+        return None
 
 
 def vnc_socket_from_xml(xml: str) -> str | None:

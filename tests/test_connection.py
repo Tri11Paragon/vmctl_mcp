@@ -97,6 +97,13 @@ class FakeDomain:
     def XMLDesc(self, flags):
         return self.xml
 
+    open_graphics_fd: object = None
+
+    def openGraphicsFD(self, idx):
+        if self.open_graphics_fd is None:
+            raise RuntimeError("openGraphicsFD not supported by this daemon")
+        return self.open_graphics_fd(idx)
+
     def screenshot(self, stream, screen_id, flags):
         assert stream is self._stream
         if self._fail:
@@ -170,6 +177,8 @@ def test_screenshot_no_surface_falls_back_to_vnc(monkeypatch, tmp_path):
 
     # The transport runs the VNC client in its own asyncio.run() loop, so the
     # fake server must live in a separate thread with its own loop.
+    # (openGraphicsFD stays unsupported on the fake domain -> exercises the
+    # direct-socket fallback.)
     ready = threading.Event()
     holder = {}
 
@@ -196,6 +205,58 @@ def test_screenshot_no_surface_falls_back_to_vnc(monkeypatch, tmp_path):
         png = t.screenshot()
     finally:
         holder["srv"].srv.close()
+    assert png.startswith(b"\x89PNG")
+
+
+def test_screenshot_uses_openGraphics_fd_when_available(monkeypatch, tmp_path):
+    # Preferred path on real libvirt: no socket perms needed at all. The fake
+    # domain hands out a real connected socketpair FD; the client must use it
+    # instead of connecting to the path.
+    import asyncio
+    import socket
+    import sys
+    import threading
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).parent))
+    import test_vnc as T
+
+    sock = str(tmp_path / "vnc-fd.sock")
+    ready = threading.Event()
+    holder = {}
+
+    def serve():
+        async def go():
+            holder["srv"] = await T.run_server(sock)
+            ready.set()
+            async with holder["srv"].srv:
+                await holder["srv"].srv.serve_forever()
+
+        asyncio.run(go())
+
+    th = threading.Thread(target=serve, daemon=True)
+    th.start()
+    assert ready.wait(5.0)
+
+    # A client socket already connected to the server stands in for the FD
+    # libvirt would pass: same type (unix stream), same semantics.
+    client_side = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    client_side.connect(sock)
+    fd = client_side.fileno()
+
+    try:
+        dom = FakeDomain(FakeStream(b""), fail=True)
+        dom.xml = """<domain><devices>
+            <graphics type='spice'/>
+            <graphics type='egl-headless'/>
+            <graphics type='vnc'><listen type='socket' socket='/unused'/></graphics>
+            </devices></domain>"""
+        dom.open_graphics_fd = lambda idx: fd
+        t = _transport(monkeypatch, dom)
+        png = t.screenshot()
+    finally:
+        holder["srv"].srv.close()
+        # client_side's fd is closed by the VNC client itself (it owns the FD
+        # once handed over, same as with a real openGraphicsFD).
     assert png.startswith(b"\x89PNG")
 
 

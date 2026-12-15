@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import socket
 import struct
 
 from .connection import VMError
@@ -33,18 +34,29 @@ class VNCError(VMError):
     """The VNC handshake or framebuffer read failed."""
 
 
-async def capture_png(path: str, timeout: float = 5.0) -> bytes:
-    """Connect to a QEMU VNC server on unix socket ``path`` and return one
-    complete frame as PNG bytes."""
-    try:
-        reader, writer = await asyncio.wait_for(
-            asyncio.open_unix_connection(path), timeout)
-    except (OSError, asyncio.TimeoutError) as exc:
-        raise VNCError(f"VNC connect {path}: {exc}") from exc
+async def capture_png(path: str | int, timeout: float = 5.0) -> bytes:
+    """Grab one frame from a QEMU VNC server as PNG bytes.
+
+    ``path`` is either a unix socket path, or an already-connected FD (the
+    integer) handed over by libvirt's openGraphicsFD -- which is how vmctl
+    gets past socket permissions: the libvirt connection already carries
+    the user's rights, and the FD is duplicated across the wire.
+    """
+    if isinstance(path, int):
+        reader, writer = await asyncio.open_connection(
+            sock=socket.socket(fileno=path))
+        sock_label = f"graphicsfd {path}"
+    else:
+        try:
+            reader, writer = await asyncio.wait_for(
+                asyncio.open_unix_connection(path), timeout)
+        except (OSError, asyncio.TimeoutError) as exc:
+            raise VNCError(f"VNC connect {path}: {exc}") from exc
+        sock_label = str(path)
     try:
         return await asyncio.wait_for(_handshake_and_read(reader, writer), timeout)
     except asyncio.TimeoutError as exc:
-        raise VNCError(f"VNC capture {path}: timed out") from exc
+        raise VNCError(f"VNC capture {sock_label}: timed out") from exc
     finally:
         writer.close()
         try:
