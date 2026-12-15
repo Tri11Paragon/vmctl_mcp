@@ -133,7 +133,6 @@ class FakeConn:
 def _install_fake_libvirt(dom, monkeypatch):
     mod = types.ModuleType("libvirt")
     mod.libvirtError = FakeLibvirtError
-    mod.VIR_DOMAIN_QEMU_MONITOR_COMMAND_DEFAULT = 0
     mod.open = lambda uri: FakeConn(dom)
     monkeypatch.setitem(sys.modules, "libvirt", mod)
 

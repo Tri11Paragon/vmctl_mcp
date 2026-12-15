@@ -100,17 +100,14 @@ class LibvirtTransport:
 
     def qmp(self, command: str) -> dict:
         self._open()
-        import libvirt
         import libvirt_qemu
 
         try:
             # The qemu-passthrough calls are NOT virDomain methods; they live
-            # in the separate libvirt_qemu module as plain functions.
-            raw = libvirt_qemu.qemuMonitorCommand(
-                self._dom,
-                command,
-                libvirt.VIR_DOMAIN_QEMU_MONITOR_COMMAND_DEFAULT,
-            )
+            # in the separate libvirt_qemu module as plain functions. Flags:
+            # 0 = DEFAULT (QMP passthrough); the constant lives on the C
+            # module, not on libvirt, so use the literal.
+            raw = libvirt_qemu.qemuMonitorCommand(self._dom, command, 0)
         except Exception as exc:
             raise QMPError(f"{self.name}: QMP command failed: {exc}") from exc
         if raw is None:
