@@ -34,6 +34,16 @@ class VNCError(VMError):
     """The VNC handshake or framebuffer read failed."""
 
 
+DEBUG = __import__("os").environ.get("VMCTL_VNC_DEBUG") == "1"
+
+
+def _dbg(msg: str) -> None:
+    if DEBUG:
+        import sys
+
+        print(f"vmctl-vnc: {msg}", file=sys.stderr)
+
+
 async def capture_png(path: str | int, timeout: float = 5.0) -> bytes:
     """Grab one frame from a QEMU VNC server as PNG bytes.
 
@@ -133,6 +143,7 @@ async def _handshake_and_read(reader: asyncio.StreamReader,
     covered = 0
     while covered < width * height:
         msg_type = (await _exact(reader, 1))[0]
+        _dbg(f"msg type {msg_type} (covered {covered}/{width * height})")
         if msg_type == 0:                                    # FramebufferUpdate
             n_rects = struct.unpack(">H", await _exact(reader, 2))[0]
             if n_rects == 0:
@@ -163,8 +174,29 @@ async def _handshake_and_read(reader: asyncio.StreamReader,
             hdr = await _exact(reader, 7)
             n = struct.unpack(">I", hdr[3:7])[0]
             await _exact(reader, n)
+        elif msg_type == 255:                                # QEMU extension
+            # QEMU-private (not in the RFC): FF, subtype u8, then
+            #  - AUDIO_END(0)/AUDIO_BEGIN(1): nothing more
+            #  - AUDIO_DATA(2): u32 length + that many PCM bytes
+            # Never requested by vmctl, but skip rather than die: QEMU may
+            # push it if anything else on this connection enabled audio.
+            # Layout (ui/vnc.c, vnc_write_u8/u16): FF, u8 message=1 (audio),
+            # u16 subtype: 0 END, 1 BEGIN, 2 DATA. DATA adds u32 len + bytes.
+            await _exact(reader, 1)                       # the u8 'audio' marker
+            sub = struct.unpack(">H", await _exact(reader, 2))[0]
+            _dbg(f"qemu audio subtype {sub}")
+            if sub == 2:                                  # AUDIO_DATA
+                n = struct.unpack(">I", await _exact(reader, 4))[0]
+                await _exact(reader, n)
+            # AUDIO_END(0) / AUDIO_BEGIN(1): nothing more
         else:
-            raise VNCError(f"unexpected VNC message type {msg_type} during capture")
+            # Dump the next bytes so a desync is diagnosable from the log.
+            peek = await reader.read(32)
+            _dbg(f"unexpected type {msg_type:#04x}; following bytes: {peek.hex()}")
+            raise VNCError(
+                f"unexpected VNC message type {msg_type} during capture "
+                f"(next bytes: {peek.hex()})"
+            )
 
     # -- to PNG ---------------------------------------------------------------
     # Requested format: 32bpp, little-endian, red-shift 16 / green 8 / blue 0.

@@ -203,6 +203,69 @@ def test_capture_skips_unsolicited_server_messages(sock):
     assert _png_pixels(png) == expected
 
 
+def test_capture_skips_qemu_private_audio_messages(sock):
+    # QEMU extension (0xFF): BEGIN + one DATA chunk racing the capture.
+    async def serve_qemu():
+        srv = await run_server(sock)
+        orig = srv._handle
+
+        async def handle(reader, writer):
+            # interpose: after the normal frame, append QEMU audio messages
+            # by wrapping the writer is messy; instead run normal handling
+            # with noise that includes the 0xFF class via the noise flag.
+            await orig(reader, writer)
+
+        srv._handle = handle
+        return srv
+
+    # extend noise by writing extra 0xFF messages before the frame via the
+    # server's noise path is already covered; here drive the client directly
+    # against a manual server to control exact bytes.
+    import os
+    if os.path.exists(sock):
+        os.unlink(sock)
+
+    async def go():
+        srv = await run_server(sock)
+
+        async def handle(reader, writer):
+            w = writer
+            w.write(b"RFB 003.008\n")
+            await w.drain()
+            await reader.readexactly(12)
+            w.write(b"\x01\x01")          # 1 security type: None
+            await w.drain()
+            assert (await reader.readexactly(1)) == b"\x01"
+            w.write(b"\x00\x00\x00\x00")  # SecurityResult OK
+            await w.drain()
+            assert (await reader.readexactly(1)) == b"\x01"
+            w.write(struct.pack(">HH", W, H) + SERVER_PF + struct.pack(">I", 1) + b"x")
+            await w.drain()
+            # client now sends SetPixelFormat + SetEncodings + FBU req; read loose
+            await reader.readexactly(20 + 4 + 4 + 10)
+            # QEMU audio BEGIN + a DATA chunk, then the real frame
+            pcm = b"\x01\x02\x03\x04"
+            w.write(b"\xff\x01" + struct.pack(">H", 1))          # BEGIN (BE u16 sub)
+            w.write(b"\xff\x01" + struct.pack(">H", 2)
+                    + struct.pack(">I", len(pcm)) + pcm)        # DATA
+            w.write(b"\x00" + struct.pack(">H", 1))
+            w.write(struct.pack(">HHHHi", 0, 0, W, H, 0))
+            w.write(_frame())
+            await w.drain()
+            await asyncio.sleep(0.05)
+            w.close()
+
+        srv.srv = await asyncio.start_unix_server(handle, path=sock)
+        try:
+            return await capture_png(sock, timeout=5.0)
+        finally:
+            srv.srv.close()
+
+    png = run(go())
+    assert _png_pixels(png) == [(10 * x + 1, 10 * y + 2, 100 + x + 10 * y)
+                                for y in range(H) for x in range(W)]
+
+
 def test_missing_socket_is_vncerror(tmp_path):
     with pytest.raises(VNCError, match="connect"):
         run(capture_png(str(tmp_path / "nope.sock"), timeout=1.0))
