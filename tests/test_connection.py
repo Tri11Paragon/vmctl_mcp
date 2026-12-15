@@ -88,6 +88,8 @@ class FakeDomain:
         self._stream = stream
         self._mime = mime
         self._fail = fail
+        self.monitor_calls: list[str] = []
+        self.monitor_reply: object = "{}"
 
     def isActive(self) -> bool:
         return True
@@ -131,8 +133,19 @@ class FakeConn:
 def _install_fake_libvirt(dom, monkeypatch):
     mod = types.ModuleType("libvirt")
     mod.libvirtError = FakeLibvirtError
+    mod.VIR_DOMAIN_QEMU_MONITOR_COMMAND_DEFAULT = 0
     mod.open = lambda uri: FakeConn(dom)
     monkeypatch.setitem(sys.modules, "libvirt", mod)
+
+    qemu = types.ModuleType("libvirt_qemu")
+
+    def qemuMonitorCommand(domain, cmd, flags):
+        captured = getattr(domain, "monitor_calls", [])
+        captured.append(cmd)
+        domain.monitor_calls = captured
+        return domain.monitor_reply
+    qemu.qemuMonitorCommand = qemuMonitorCommand
+    monkeypatch.setitem(sys.modules, "libvirt_qemu", qemu)
 
 
 def _transport(monkeypatch, dom, width=4, height=3):
@@ -258,6 +271,27 @@ def test_screenshot_uses_openGraphics_fd_when_available(monkeypatch, tmp_path):
         # client_side's fd is closed by the VNC client itself (it owns the FD
         # once handed over, same as with a real openGraphicsFD).
     assert png.startswith(b"\x89PNG")
+
+
+def test_qmp_uses_libvirt_qemu_module(monkeypatch):
+    # Regression: the qemu-passthrough calls are module functions in
+    # libvirt_qemu, NOT virDomain methods -- calling
+    # dom.qemuMonitorCommand raises AttributeError on real libvirt.
+    import json as _json
+    dom = FakeDomain(FakeStream(b""))
+    dom.monitor_reply = _json.dumps({"return": {"x": 1}})
+    t = _transport(monkeypatch, dom)
+    reply = t.qmp('{"execute":"query-status"}')
+    assert reply == {"return": {"x": 1}}
+    assert dom.monitor_calls == ['{"execute":"query-status"}']
+
+
+def test_qmp_module_returning_none_is_clean_error(monkeypatch):
+    dom = FakeDomain(FakeStream(b""))
+    dom.monitor_reply = None          # the C wrapper signals failure this way
+    t = _transport(monkeypatch, dom)
+    with pytest.raises(Exception, match="no reply"):
+        t.qmp('{"execute":"whatever"}')
 
 
 def test_vnc_socket_discovery_both_spellings():

@@ -101,13 +101,21 @@ class LibvirtTransport:
     def qmp(self, command: str) -> dict:
         self._open()
         import libvirt
+        import libvirt_qemu
 
         try:
-            raw = self._dom.qemuMonitorCommand(
-                command, flags=libvirt.VIR_DOMAIN_QEMU_MONITOR_COMMAND_DEFAULT
+            # The qemu-passthrough calls are NOT virDomain methods; they live
+            # in the separate libvirt_qemu module as plain functions.
+            raw = libvirt_qemu.qemuMonitorCommand(
+                self._dom,
+                command,
+                libvirt.VIR_DOMAIN_QEMU_MONITOR_COMMAND_DEFAULT,
             )
         except Exception as exc:
             raise QMPError(f"{self.name}: QMP command failed: {exc}") from exc
+        if raw is None:
+            # The C wrapper returns None on failure instead of raising.
+            raise QMPError(f"{self.name}: QMP command failed (no reply)")
         try:
             reply = json.loads(raw)
         except json.JSONDecodeError as exc:
