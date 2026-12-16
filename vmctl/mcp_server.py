@@ -26,7 +26,7 @@ import os
 from typing import Any
 
 import httpx
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 
 # ---------------------------------------------------------------------------
 # Config from environment (12-factor; the NixOS module wires these later).
@@ -36,11 +36,13 @@ VMCTL_URL = os.environ.get("VMCTL_URL", "http://127.0.0.1:8400").rstrip("/")
 VMCTL_TOKEN = os.environ.get("VMCTL_TOKEN", "")
 VMCTL_VM = os.environ.get("VMCTL_VM", "")
 
-mcp = FastMCP(
-    "vmctl",
-    host=os.environ.get("VMCTL_MCP_HOST", "127.0.0.1"),
-    port=int(os.environ.get("VMCTL_MCP_PORT", "8401")),
-)
+# mcp 2.x: MCPServer (FastMCP was renamed); host/port/streamable_http_path
+# moved from constructor settings into run_streamable_http_async kwargs.
+mcp = MCPServer("vmctl")
+
+MCP_HOST = os.environ.get("VMCTL_MCP_HOST", "127.0.0.1")
+MCP_PORT = int(os.environ.get("VMCTL_MCP_PORT", "8401"))
+MCP_PATH = "/mcp"
 
 # One client per process; httpx pools connections. Timeouts cover the
 # slowest humanized action (a long type at ~150 WPM) plus settle time.
@@ -302,7 +304,12 @@ async def list_vms() -> str:
 
 def main() -> None:
     """Entry point for the vmctl-mcp script (streamable HTTP transport)."""
-    mcp.run()
+    mcp.run(
+        "streamable-http",
+        host=MCP_HOST,
+        port=MCP_PORT,
+        streamable_http_path=MCP_PATH,
+    )
 
 
 if __name__ == "__main__":

@@ -2,9 +2,9 @@
 
 Strategy: monkeypatch the shared httpx client with a mock transport and drive
 the tool functions directly, awaiting them via asyncio.run. No network, no MCP
-handshake — those belong to the mcp library. mcp 1.x: @mcp.tool() leaves the
-plain async function as the module attribute; Tool objects (with .fn) live in
-mcp._tool_manager._tools.
+handshake — those belong to the mcp library. mcp 2.x (MCPServer):
+@mcp.tool() returns the plain function; Tool objects live via
+mcp._tool_manager.get_tool(name).
 """
 
 from __future__ import annotations
@@ -21,11 +21,13 @@ import vmctl.mcp_server as ms
 
 
 def _fn(name: str):
-    """The undecorated function behind an MCP tool name."""
+    """The undecorated function behind an MCP tool name. mcp 2.x:
+    @mcp.tool() returns the plain function (module attr); the Tool object
+    (with .fn) comes from mcp._tool_manager.get_tool(name) (sync)."""
     mod_fn = getattr(ms, name, None)
     if mod_fn is not None and not hasattr(mod_fn, "fn"):
         return mod_fn
-    return ms.mcp._tool_manager._tools[name].fn
+    return ms.mcp._tool_manager.get_tool(name).fn
 
 
 def call(name: str, *args: Any, **kwargs: Any) -> Any:
