@@ -65,8 +65,8 @@ class FakeStream:
             except BaseException:
                 try:
                     self.abort()
-                except Exception:
-                    pass
+                except OSError:
+                    pass  # abort failure must not mask the handler's error
                 raise
 
     def finish(self) -> int:
@@ -201,7 +201,13 @@ def test_screenshot_no_surface_falls_back_to_vnc(monkeypatch, tmp_path):
             async with holder["srv"].srv:
                 await holder["srv"].srv.serve_forever()
 
-        asyncio.run(go())
+        try:
+            asyncio.run(go())
+        except asyncio.CancelledError:
+            # srv.close() from the test thread cancels serve_forever: that is
+            # the shutdown path, not an error. Swallow it so the thread exits
+            # cleanly and pytest's unhandled-thread-exception hook stays quiet.
+            pass
 
     th = threading.Thread(target=serve, daemon=True)
     th.start()
@@ -243,7 +249,13 @@ def test_screenshot_uses_openGraphics_fd_when_available(monkeypatch, tmp_path):
             async with holder["srv"].srv:
                 await holder["srv"].srv.serve_forever()
 
-        asyncio.run(go())
+        try:
+            asyncio.run(go())
+        except asyncio.CancelledError:
+            # srv.close() from the test thread cancels serve_forever: that is
+            # the shutdown path, not an error. Swallow it so the thread exits
+            # cleanly and pytest's unhandled-thread-exception hook stays quiet.
+            pass
 
     th = threading.Thread(target=serve, daemon=True)
     th.start()
