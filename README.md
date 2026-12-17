@@ -294,4 +294,4 @@ these for each configured VM.
 
 ## License
 
-MIT.
+AGPL3.0.
