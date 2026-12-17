@@ -1,6 +1,10 @@
 # This tool is 100% vibe coded with GLM 5.3 Flash. I have not manually reviewed the code, but have verified the tool works in Open WebUI as I expect. 
 # Use at your own risk. 
 
+# Example
+I gave Qwen access to the machine with instructions to vandalize the canvas.
+![example](example.png)
+
 # vmctl
 
 Humanized computer-use control of KVM/libvirt VMs, driven from Open WebUI.
