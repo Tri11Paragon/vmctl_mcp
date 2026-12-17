@@ -1,4 +1,5 @@
-# This tool is 100% vibe coded with GLM 5.3 Flash. I have not manually reviewed the code, but have verified the tool works in Open WebUI as expected. Use at your own risk. 
+# This tool is 100% vibe coded with GLM 5.3 Flash. I have not manually reviewed the code, but have verified the tool works in Open WebUI as I expect. 
+# Use at your own risk. 
 
 # vmctl
 
